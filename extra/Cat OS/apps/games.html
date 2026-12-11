@@ -6,17 +6,15 @@
 <title>Games — Cat OS</title>
 <style>
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:#0b0d17;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#fff}
-  body{display:flex;align-items:center;justify-content:center}
+  html,body{margin:0;height:100%;background:#0b0d17;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#fff;overflow:hidden}
 
   .screen{
-    position:relative;width:900px;height:600px;overflow:hidden;border-radius:18px;
+    position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;
     background:
       radial-gradient(circle at 18% 22%, #7b5cff 0%, transparent 45%),
       radial-gradient(circle at 82% 30%, #ff5c9a 0%, transparent 42%),
       radial-gradient(circle at 60% 90%, #22c3ff 0%, transparent 48%),
       linear-gradient(135deg,#1a1240,#0d1b3d);
-    box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);
   }
   .screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.35))}
 
@@ -98,8 +96,5 @@
     </div>
   </div>
 </section>
-<script>
-(function(){function fit(){document.body.style.zoom=Math.min(1,innerWidth/900,innerHeight/600)}addEventListener('resize',fit);fit();})();
-</script>
 </body>
 </html>
