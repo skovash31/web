@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0b0d17;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#fff}
+  body{display:flex;align-items:center;justify-content:center}
+
+  .screen{
+    position:relative;width:900px;height:600px;overflow:hidden;border-radius:18px;
+    background:
+      radial-gradient(circle at 18% 22%, #7b5cff 0%, transparent 45%),
+      radial-gradient(circle at 82% 30%, #ff5c9a 0%, transparent 42%),
+      radial-gradient(circle at 60% 90%, #22c3ff 0%, transparent 48%),
+      linear-gradient(135deg,#1a1240,#0d1b3d);
+    box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);
+  }
+  .screen::after{ /* subtle grain/vignette */
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.35));
+  }
+
+  .glass{
+    background:rgba(255,255,255,.12);
+    backdrop-filter:blur(18px) saturate(160%);
+    -webkit-backdrop-filter:blur(18px) saturate(160%);
+    border:1px solid rgba(255,255,255,.18);
+  }
+
+  /* Top status bar */
+  .topbar{
+    position:absolute;top:0;left:0;right:0;height:34px;z-index:2;
+    display:flex;align-items:center;justify-content:space-between;padding:0 16px;
+    background:rgba(10,10,25,.25);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid rgba(255,255,255,.08);font-size:13px;
+  }
+  .brand{font-weight:700;letter-spacing:.4px}
+  .status{display:flex;align-items:center;gap:14px}
+  .status svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+  .battery{display:flex;align-items:center;gap:6px}
+  .bat-shell{position:relative;width:24px;height:12px;border:1.6px solid #fff;border-radius:3px;padding:1px}
+  .bat-shell::after{content:"";position:absolute;right:-4px;top:3px;width:2px;height:4px;background:#fff;border-radius:0 1px 1px 0}
+  .bat-fill{height:100%;width:80%;background:#5cff9d;border-radius:1px;transition:width .3s}
+
+  /* Desktop icons */
+  .icons{position:absolute;top:56px;left:22px;display:flex;flex-direction:column;gap:14px;z-index:1}
+  .app{
+    width:84px;display:flex;flex-direction:column;align-items:center;gap:6px;
+    background:none;border:0;color:#fff;cursor:pointer;padding:6px;border-radius:14px;
+    font:500 12px inherit;font-family:inherit;transition:background .15s;
+  }
+  .app:hover{background:rgba(255,255,255,.1)}
+  .app:focus-visible{outline:2px solid #9db4ff;outline-offset:2px}
+  .tile{
+    width:56px;height:56px;border-radius:16px;display:grid;place-items:center;
+    box-shadow:0 8px 20px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.35);
+    transition:transform .15s;
+  }
+  .app:hover .tile{transform:translateY(-2px) scale(1.05)}
+  .app:active .tile{transform:scale(.95)}
+  .tile svg{width:28px;height:28px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .app span{text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  .t1{background:linear-gradient(145deg,#4f8bff,#2f4dff)}
+  .t2{background:linear-gradient(145deg,#a86bff,#6b3dff)}
+  .t3{background:linear-gradient(145deg,#ff7aa8,#ff4f6d)}
+  .t4{background:linear-gradient(145deg,#38e1c0,#10a5a0)}
+  .t5{background:linear-gradient(145deg,#ffb347,#ff7b2f)}
+
+  /* Center clock */
+  .hero{position:absolute;top:150px;left:0;right:0;text-align:center;pointer-events:none}
+  .hero .time{font-size:88px;font-weight:200;letter-spacing:-2px;text-shadow:0 4px 30px rgba(0,0,0,.3)}
+  .hero .date{font-size:17px;opacity:.85;margin-top:-6px}
+
+  /* Taskbar */
+  .row{display:flex;gap:10px}
+  .taskbar{
+    position:absolute;left:0;right:0;bottom:0;z-index:2;
+    height:54px;padding:0 12px;border-width:1px 0 0;
+    background:rgba(15,15,35,.45);
+    display:flex;align-items:center;gap:10px;box-shadow:0 -8px 24px rgba(0,0,0,.25);
+  }
+  .search{
+    width:280px;height:38px;border-radius:12px;display:flex;align-items:center;gap:10px;padding:0 14px;
+    background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.15);
+  }
+  .search svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;opacity:.8}
+  .search input{flex:1;background:none;border:0;outline:none;color:#fff;font:14px inherit;font-family:inherit}
+  .search input::placeholder{color:rgba(255,255,255,.65)}
+  .search:focus-within{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.35)}
+  .tb-clock{font-size:12px;text-align:right;line-height:1.3;padding:0 6px;opacity:.9;min-width:70px}
+</style>
+</head>
+<body>
+<section class="screen">
+
+  <header class="topbar">
+    <div class="brand">Cat OS</div>
+    <div class="status">
+      <svg viewBox="0 0 24 24" aria-label="Wi-Fi"><path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12a10.5 10.5 0 0 1 14 0"/><path d="M8.5 15.5a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1" fill="#fff"/></svg>
+      <div class="battery" aria-label="Battery">
+        <span id="batBolt" hidden>⚡</span>
+        <span id="batText">--%</span>
+        <div class="bat-shell"><div class="bat-fill" id="batFill" style="width:0"></div></div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="icons">
+    <div class="row">
+      <button class="app"><div class="tile t1"><svg viewBox="0 0 24 24"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg></div><span>App Store</span></button>
+      <button class="app"><div class="tile t5"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></div><span>App</span></button>
+    </div>
+    <button class="app"><div class="tile t2"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></div><span>App</span></button>
+    <button class="app"><div class="tile t3"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></div><span>App</span></button>
+    <button class="app"><div class="tile t4"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></div><span>App</span></button>
+  </nav>
+
+  <footer class="taskbar glass">
+    <label class="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input type="text" placeholder="Search">
+    </label>  </footer>
+
+</section>
+
+<script>
+(function(){
+  function fit(){document.body.style.zoom=Math.min(1,innerWidth/900,innerHeight/600)}
+  addEventListener('resize',fit);fit();
+
+  var txt=document.getElementById('batText'),fill=document.getElementById('batFill'),bolt=document.getElementById('batBolt');
+  function update(b){
+    var pct=Math.round(b.level*100);
+    txt.textContent=pct+'%';
+    fill.style.width=pct+'%';
+    fill.style.background=b.charging?'#5cd2ff':pct<=20?'#ff5c5c':pct<=50?'#ffd25c':'#5cff9d';
+    bolt.hidden=!b.charging;
+  }
+  function unsupported(){
+    txt.textContent='N/A';
+    txt.title='This browser does not share battery info';
+  }
+  if(navigator.getBattery){
+    navigator.getBattery().then(function(b){
+      update(b);
+      ['levelchange','chargingchange'].forEach(function(ev){b.addEventListener(ev,function(){update(b)})});
+    }).catch(unsupported);
+  }else unsupported();
+})();
+</script>
+</body>
+</html>
