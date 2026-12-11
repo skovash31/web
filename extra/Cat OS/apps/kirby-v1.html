@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kirby V1 — Cat OS</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0b0d17;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#fff}
+  body{display:flex;align-items:center;justify-content:center}
+
+  .screen{
+    position:relative;width:900px;height:600px;overflow:hidden;border-radius:18px;
+    background:
+      radial-gradient(circle at 18% 22%, #7b5cff 0%, transparent 45%),
+      radial-gradient(circle at 82% 30%, #ff5c9a 0%, transparent 42%),
+      radial-gradient(circle at 60% 90%, #22c3ff 0%, transparent 48%),
+      linear-gradient(135deg,#1a1240,#0d1b3d);
+    box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);
+  }
+  .screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.35))}
+
+  .topbar{
+    position:absolute;top:0;left:0;right:0;height:44px;z-index:2;
+    display:flex;align-items:center;justify-content:center;padding:0 16px;
+    background:rgba(10,10,25,.35);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid rgba(255,255,255,.08);font-size:14px;
+  }
+  .back{position:absolute;left:16px;display:flex;align-items:center;gap:6px;color:#fff;text-decoration:none;opacity:.8;font-size:13px}
+  .back:hover{opacity:1}
+  .back svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .title{font-weight:700;letter-spacing:.3px}
+
+  .content{
+    position:absolute;top:44px;left:0;right:0;bottom:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    text-align:center;padding:0 60px;
+  }
+  .icon-lg{
+    width:96px;height:96px;border-radius:24px;display:grid;place-items:center;
+    background:linear-gradient(145deg,#ffb347,#ff7b2f);
+    box-shadow:0 12px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .icon-lg svg{width:48px;height:48px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  h1{margin:0;font-size:28px;font-weight:700}
+  p.desc{max-width:460px;opacity:.85;line-height:1.5;margin:0}
+  .launch{
+    margin-top:6px;padding:12px 28px;border-radius:999px;background:#fff;color:#1a1240;
+    font-weight:700;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.35);transition:transform .15s;
+  }
+  .launch:hover{transform:translateY(-2px)}
+</style>
+</head>
+<body>
+<section class="screen">
+  <header class="topbar">
+    <a class="back" href="../index.html"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Cat OS</a>
+    <div class="title">Kirby V1</div>
+  </header>
+  <div class="content">
+    <div class="icon-lg"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="9" cy="11" r="1" fill="#fff" stroke="none"/><circle cx="15" cy="11" r="1" fill="#fff" stroke="none"/><path d="M9 15c1 1 5 1 6 0"/></svg></div>
+    <h1>Kirby V1</h1>
+    <p class="desc">My first take on a Kirby-style platformer. Jump, float and explore.</p>
+    <a class="launch" href="../../../Kirby-V1/index.html" target="_blank" rel="noopener">Launch Game</a>
+  </div>
+</section>
+<script>
+(function(){function fit(){document.body.style.zoom=Math.min(1,innerWidth/900,innerHeight/600)}addEventListener('resize',fit);fit();})();
+</script>
+</body>
+</html>

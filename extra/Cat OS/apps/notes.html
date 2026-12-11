@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notes — Cat OS</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0b0d17;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#fff}
+  body{display:flex;align-items:center;justify-content:center}
+
+  .screen{
+    position:relative;width:900px;height:600px;overflow:hidden;border-radius:18px;
+    background:
+      radial-gradient(circle at 18% 22%, #7b5cff 0%, transparent 45%),
+      radial-gradient(circle at 82% 30%, #ff5c9a 0%, transparent 42%),
+      radial-gradient(circle at 60% 90%, #22c3ff 0%, transparent 48%),
+      linear-gradient(135deg,#1a1240,#0d1b3d);
+    box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);
+  }
+  .screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.35))}
+
+  .topbar{
+    position:absolute;top:0;left:0;right:0;height:44px;z-index:2;
+    display:flex;align-items:center;justify-content:center;padding:0 16px;
+    background:rgba(10,10,25,.35);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid rgba(255,255,255,.08);font-size:14px;
+  }
+  .back{position:absolute;left:16px;display:flex;align-items:center;gap:6px;color:#fff;text-decoration:none;opacity:.8;font-size:13px}
+  .back:hover{opacity:1}
+  .back svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .title{font-weight:700;letter-spacing:.3px}
+  .saved{position:absolute;right:16px;font-size:12px;opacity:0;transition:opacity .4s;color:#5cff9d}
+
+  .content{position:absolute;top:44px;left:0;right:0;bottom:0;padding:26px 36px;display:flex;flex-direction:column;gap:12px}
+  h1{margin:0;font-size:24px}
+  textarea{
+    flex:1;resize:none;border-radius:16px;border:1px solid rgba(255,255,255,.12);
+    background:rgba(255,255,255,.07);color:#fff;padding:18px;font:15px/1.6 inherit;outline:none;
+  }
+  textarea:focus{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25)}
+  textarea::placeholder{color:rgba(255,255,255,.4)}
+</style>
+</head>
+<body>
+<section class="screen">
+  <header class="topbar">
+    <a class="back" href="../index.html"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Cat OS</a>
+    <div class="title">Notes</div>
+    <span class="saved" id="saved">Saved</span>
+  </header>
+  <div class="content">
+    <h1>Notes</h1>
+    <textarea id="pad" placeholder="Type here... it saves on this device automatically."></textarea>
+  </div>
+</section>
+<script>
+(function(){
+  function fit(){document.body.style.zoom=Math.min(1,innerWidth/900,innerHeight/600)}
+  addEventListener('resize',fit);fit();
+
+  var KEY='catos-notes';
+  var pad=document.getElementById('pad');
+  var saved=document.getElementById('saved');
+  var timer=null;
+
+  pad.value=localStorage.getItem(KEY)||'';
+
+  pad.addEventListener('input',function(){
+    clearTimeout(timer);
+    timer=setTimeout(function(){
+      localStorage.setItem(KEY,pad.value);
+      saved.style.opacity=1;
+      setTimeout(function(){saved.style.opacity=0},900);
+    },300);
+  });
+})();
+</script>
+</body>
+</html>

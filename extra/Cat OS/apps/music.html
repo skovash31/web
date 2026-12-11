@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Music — Cat OS</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#0b0d17;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#fff}
+  body{display:flex;align-items:center;justify-content:center}
+
+  .screen{
+    position:relative;width:900px;height:600px;overflow:hidden;border-radius:18px;
+    background:
+      radial-gradient(circle at 18% 22%, #7b5cff 0%, transparent 45%),
+      radial-gradient(circle at 82% 30%, #ff5c9a 0%, transparent 42%),
+      radial-gradient(circle at 60% 90%, #22c3ff 0%, transparent 48%),
+      linear-gradient(135deg,#1a1240,#0d1b3d);
+    box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08);
+  }
+  .screen::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.35))}
+
+  .topbar{
+    position:absolute;top:0;left:0;right:0;height:44px;z-index:2;
+    display:flex;align-items:center;justify-content:center;padding:0 16px;
+    background:rgba(10,10,25,.35);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid rgba(255,255,255,.08);font-size:14px;
+  }
+  .back{position:absolute;left:16px;display:flex;align-items:center;gap:6px;color:#fff;text-decoration:none;opacity:.8;font-size:13px}
+  .back:hover{opacity:1}
+  .back svg{width:14px;height:14px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .title{font-weight:700;letter-spacing:.3px}
+
+  .content{position:absolute;top:44px;left:0;right:0;bottom:0;display:flex;flex-direction:column;padding:26px 36px;gap:16px}
+  h1{margin:0;font-size:24px}
+
+  .now{
+    display:flex;align-items:center;gap:16px;background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px 18px;
+  }
+  .now-tile{width:52px;height:52px;flex:none;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#ff7aa8,#ff4f6d);box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+  .now-tile svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .now-info{flex:1;min-width:0}
+  .now-info .t{font-weight:700;font-size:15px}
+  .now-info .a{font-size:12.5px;opacity:.7}
+  audio{width:100%;margin-top:8px}
+
+  .list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px}
+  .track{
+    display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:12px;
+    background:rgba(255,255,255,.05);cursor:pointer;border:1px solid transparent;transition:background .15s;
+    font:inherit;color:#fff;text-align:left;
+  }
+  .track:hover{background:rgba(255,255,255,.12)}
+  .track.active{background:rgba(255,92,154,.22);border-color:rgba(255,92,154,.5)}
+  .track svg{width:16px;height:16px;flex:none;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;opacity:.8}
+  .track .name{flex:1}
+  .track .src{font-size:11.5px;opacity:.55}
+</style>
+</head>
+<body>
+<section class="screen">
+  <header class="topbar">
+    <a class="back" href="../index.html"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Cat OS</a>
+    <div class="title">Music</div>
+  </header>
+  <div class="content">
+    <h1>Music</h1>
+    <div class="now">
+      <div class="now-tile"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></div>
+      <div class="now-info">
+        <div class="t" id="nowTitle">Pick a track</div>
+        <div class="a" id="nowAlbum">Cat OS Music</div>
+        <audio id="player" controls></audio>
+      </div>
+    </div>
+    <div class="list" id="list"></div>
+  </div>
+</section>
+<script>
+(function(){
+  function fit(){document.body.style.zoom=Math.min(1,innerWidth/900,innerHeight/600)}
+  addEventListener('resize',fit);fit();
+
+  var tracks=[
+    {title:'Pixel Feathers',album:'Bird Quest X',src:'../../../BirdQuestX/BQX%20assets/music/Pixel%20Feathers.mp3'},
+    {title:'Bird Bath',album:'Bird Quest X',src:'../../../BirdQuestX/BQX%20assets/music/Bird%20Bath.mp3'},
+    {title:'Battle Music',album:'Bird Quest X',src:'../../../BirdQuestX/BQX%20assets/music/Battle%20Music.mp3'},
+    {title:'Elevator',album:'CAT Incorporated',src:'../../../horror%20game/music/elevator.mp3'},
+    {title:'Chase',album:'CAT Incorporated',src:'../../../horror%20game/music/chase.mp3'},
+    {title:'Base Soundtrack',album:'CAT Incorporated',src:'../../../horror%20game/music/Basesoundtrack.mp3'}
+  ];
+
+  var player=document.getElementById('player');
+  var nowTitle=document.getElementById('nowTitle');
+  var nowAlbum=document.getElementById('nowAlbum');
+  var list=document.getElementById('list');
+  var rows=[];
+
+  tracks.forEach(function(track,i){
+    var row=document.createElement('button');
+    row.type='button';
+    row.className='track';
+    row.innerHTML='<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20"/></svg><span class="name">'+track.title+'</span><span class="src">'+track.album+'</span>';
+    row.addEventListener('click',function(){play(i)});
+    list.appendChild(row);
+    rows.push(row);
+  });
+
+  function play(i){
+    var track=tracks[i];
+    player.src=track.src;
+    player.play().catch(function(){});
+    nowTitle.textContent=track.title;
+    nowAlbum.textContent=track.album;
+    rows.forEach(function(r,j){r.classList.toggle('active',j===i)});
+  }
+})();
+</script>
+</body>
+</html>
