@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chem Engine</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -14,18 +14,20 @@
   <div class="grp"><button id="undo" title="Ctrl+Z">Undo</button><button id="clear">Clear</button></div>
   <div class="grp"><select id="scene" aria-label="Load a scene"></select><button id="savew">Save world</button></div>
   <span class="sp"></span><span id="stats"></span>
-  <div class="grp"><button id="therm">Heat view</button><button id="snd" class="on">Sound</button><button id="setb" aria-expanded="false">Settings</button></div>
+  <div class="grp"><button id="tipb" aria-pressed="true" title="T">Tips</button><button id="therm">Heat view</button><button id="snd" class="on">Sound</button><button id="setb" aria-expanded="false">Settings</button></div>
   <div id="settings" hidden>
     <label>Temperature unit <select id="unit"><option value="C">°C</option><option value="F">°F</option><option value="K">K</option></select></label>
     <label>Room temperature <input type="number" id="amb"></label>
     <label><span>Air has oxygen</span><input type="checkbox" id="air" checked></label>
     <label><span>Open top, gases escape</span><input type="checkbox" id="vent"></label>
     <label><span>Glass can break</span><input type="checkbox" id="brk" checked></label>
-    <label><span>Show temperature hints</span><input type="checkbox" id="hnt" checked></label>
+    <label><span>Show names when pointing</span><input type="checkbox" id="hov" checked></label>
     <label><span>Screen shake</span><input type="checkbox" id="shk" checked></label>
-    <p>Keys: 1 to 9 and 0 pick a tool, [ and ] change size, Space pauses, Ctrl+Z undoes. Right-click the chamber to pick up whatever is under the cursor.</p>
+    <p class="keys">Keys: 1 to 9 and 0 pick a tool, [ and ] change size, T turns tips on or off, Space pauses, Ctrl+Z undoes. Right-click the chamber to pick up whatever is under the cursor.</p>
   </div>
 </header>
+
+<nav id="mnav"><button data-p="left" class="on">Chemicals</button><button data-p="info">Details</button><button data-p="right">Recipes</button></nav>
 
 <section class="pan" id="left">
   <div class="tabs" id="ltabs"><button data-t="el" class="on">Elements</button><button data-t="cp">Compounds</button><button data-t="li">Life &amp; boom</button></div>

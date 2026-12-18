@@ -4,7 +4,7 @@
   --font:Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif;
 }
 *{box-sizing:border-box;margin:0}
-html,body{height:100%}
+html,body{height:100%}html{-webkit-text-size-adjust:100%}button,select,.chip,.el,.rxn,.rec{-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}button,select{touch-action:manipulation}#mnav{display:none}
 body{background:var(--bg);color:var(--ink);font:14px/1.4 var(--font);display:grid;grid-template:auto minmax(0,1fr)/388px minmax(0,1fr) 312px;gap:10px;padding:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
 [hidden]{display:none!important}
 button,input,select{font:inherit;color:inherit}
@@ -79,7 +79,7 @@ main{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0}
 canvas{display:block;touch-action:none;cursor:crosshair}
 #opts{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:#241f30e8;border-radius:10px;padding:6px 8px 6px 14px;max-width:96%;min-height:44px;width:max-content}
 #opts.away{opacity:.15;pointer-events:none}
-#opts b{font-weight:600}
+#opts b{font-weight:600}.pre{font-style:normal}
 #toasts{position:absolute;left:12px;top:66px;display:flex;flex-direction:column;gap:5px;pointer-events:none;align-items:flex-start}
 .toast{background:#f4effae8;color:#1a1424;padding:5px 12px;border-radius:8px;font-size:13px}
 .toast.win{background:var(--flame);color:var(--flame-ink);font-weight:600}
@@ -119,11 +119,6 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 #tip.show{opacity:1}#tip b{display:block;font-size:16px;line-height:1.25;font-weight:600}
 
 @media(max-width:1320px){body{grid-template-columns:330px minmax(0,1fr) 270px}.el{font-size:9.5px}#sizel input{width:60px}#dock{gap:4px;padding-right:8px}.tabs button{padding:7px 1px;font-size:13px}#tools button{font-size:11px}#stats{display:none}#sizel{font-size:0;gap:0}}
-@media(max-width:940px){
-  body{display:flex;flex-direction:column;overflow:auto;height:auto}
-  main{order:0}header{order:-1}#stage{flex:none;height:62vh}#dock{flex-wrap:wrap}#tools{flex-wrap:wrap}#tools button{flex:1 0 18%}
-  .pan{order:1}.scroll{max-height:50vh}#info{flex:none}
-}
 @media(prefers-reduced-motion:reduce){.el{transition:none}}
 
 /* temperature labels and hints */
@@ -137,3 +132,52 @@ canvas{display:block;touch-action:none;cursor:crosshair}
 .hint{background:#241f30ee;border-radius:10px;padding:9px 11px;font-size:13px}
 .hint strong{display:block;font-weight:600;margin-top:4px;overflow-wrap:anywhere}.hint span:not(.bdg){color:var(--mut);display:block}
 .hint button{pointer-events:auto;margin-top:7px;background:var(--flame);color:var(--flame-ink);font-weight:600;padding:4px 12px}
+
+/* touch: bigger targets, and 16px fields so iOS does not zoom in */
+@media(pointer:coarse){
+  input:not([type=range]):not([type=checkbox]),select{font-size:16px}
+  button,select{min-height:40px}.rec button,.ing button{min-height:36px;padding:4px 13px;font-size:13px}.ing{grid-template-columns:15px 1fr 60px 38px}
+  .chip{padding:9px 13px 9px 10px}.el{touch-action:pan-x pan-y}.el:hover{transform:none;box-shadow:none}.hint button{min-height:36px}
+  input[type=range]{height:34px}input[type=checkbox]{width:22px;height:22px}
+}
+@media(pointer:coarse){.keys{display:none}.rec .row{gap:4px}.rec button{padding:4px 9px}}
+@media(pointer:coarse) and (max-width:1320px){#step1{display:none}header{gap:8px}header button,header select{padding:6px 9px}#scene{width:138px}h1{font-size:19px}#opts select{width:120px}#opts b{white-space:nowrap}}
+/* phone and upright tablet: chamber on top, one panel below */
+@media(max-width:940px){
+  body{display:flex;flex-direction:column;height:100dvh;gap:6px;padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+  header{flex:none;flex-wrap:nowrap;overflow-x:auto;gap:6px;scrollbar-width:none;order:0}header::-webkit-scrollbar,#tools::-webkit-scrollbar{display:none}
+  h1,#stats,#step1,header .sp{display:none}header .grp{flex:none}#scene{width:132px}
+  #settings{position:fixed;left:12px;right:12px;top:60px;width:auto;max-height:75dvh;overflow:auto}
+  main{order:1;flex:none;gap:6px}#stage{flex:none;height:46dvh;border-radius:10px}
+  #dock{min-height:60px;padding:4px;gap:6px;border-radius:10px}
+  #tools{overflow-x:auto;scrollbar-width:none}#tools button{flex:0 0 58px;font-size:11px;padding:5px 2px}
+  #sizel{flex:none;font-size:0;gap:0;border-left:1px solid var(--ln);padding:0 6px}#sizel input{width:74px}
+  #mnav{display:flex;order:2;gap:4px;flex:none}#mnav button{flex:1;color:var(--mut);background:var(--pan)}#mnav button.on{background:var(--ink);color:var(--bg);font-weight:600}
+  .pan{order:3;flex:1;border-radius:10px;display:none}
+  body[data-p=left] #left,body[data-p=info] #left,body[data-p=right] #right{display:flex}
+  body[data-p=left] #info{display:none}body[data-p=info] #left>:not(#info){display:none}
+  #info{margin:0;min-height:0}
+  #p-el{flex:1;min-height:0;overflow:auto}#pt{min-width:560px}.el{font-size:12px}
+  #p-li{flex:1;min-height:0;overflow:auto}
+  #right{overflow:auto;display:none}#right .scroll{overflow:visible;flex:none}#mix{max-height:none;overflow:visible}
+  #opts{top:6px;gap:6px;padding:4px 4px 4px 10px;font-size:13px;min-height:0;max-width:calc(100% - 12px)}#opts>span{overflow:hidden;text-overflow:ellipsis}
+  #opts select{width:88px}#opts input[type=number]{width:62px}#opts label{gap:4px}#opts button{padding:4px 9px}
+  #toasts{top:60px;left:8px}.toast:nth-last-child(n+3){display:none}
+  #hints{top:auto;bottom:8px;right:8px;width:min(270px,72%)}.hint:nth-child(n+2){display:none}.hint{padding:7px 10px;font-size:12.5px}
+}
+@media(max-width:480px){.pre{display:none}#opts{width:calc(100% - 12px);flex-wrap:wrap}#opts>span{flex:1 1 0;white-space:nowrap}#opts #addb{order:0}#opts .brk{flex-basis:100%}}
+/* phone on its side: chamber left, panel right */
+@media(max-height:520px) and (orientation:landscape){
+  body{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr) 300px;height:100dvh;gap:5px;padding:max(5px,env(safe-area-inset-top)) max(5px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(5px,env(safe-area-inset-left))}
+  header{grid-column:1/-1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}h1,#stats,#step1{display:none}header .grp{flex:none}header button,header select{min-height:34px;padding:3px 9px}
+  #settings{position:fixed;right:10px;left:auto;top:46px;width:310px;max-height:80dvh;overflow:auto}
+  main{grid-column:1;grid-row:2/4;gap:5px;display:flex;flex-direction:column}#stage{flex:1;height:auto;min-height:0}
+  #dock{min-height:48px;padding:3px;gap:4px}#tools{overflow-x:auto;scrollbar-width:none}#tools button{flex:0 0 54px;min-height:44px;font-size:10.5px;padding:2px}#tools svg{width:18px;height:18px}#sizel{font-size:0;gap:0;flex:none}#sizel input{width:64px}
+  #mnav{display:flex;grid-column:2;grid-row:2;gap:4px}#mnav button{flex:1;min-height:34px;padding:3px;color:var(--mut);background:var(--pan)}#mnav button.on{background:var(--ink);color:var(--bg)}
+  .pan{display:none;grid-column:2;grid-row:3}body[data-p=left] #left,body[data-p=info] #left,body[data-p=right] #right{display:flex}
+  body[data-p=left] #info{display:none}body[data-p=info] #left>:not(#info){display:none}#info{margin:0;min-height:0}
+  #p-el,#p-li{flex:1;min-height:0;overflow:auto}#pt{min-width:520px}.el{font-size:11.5px}
+  #right{overflow:auto}#right .scroll{overflow:visible;flex:none}#mix{max-height:none;overflow:visible}
+  #hints{top:auto;bottom:6px;right:6px;width:210px}.hint:nth-child(n+2){display:none}.hint{padding:6px 9px;font-size:12px}
+  #opts{top:5px;padding:2px 4px 2px 10px;min-height:0;font-size:12.5px}#opts select{width:88px}#opts input[type=number]{width:60px}#toasts{top:54px}.toast:nth-last-child(n+3){display:none}
+}
