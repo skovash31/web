@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Chem Engine</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
 <header>
@@ -14,9 +14,8 @@
   <div class="grp"><button id="undo" title="Ctrl+Z">Undo</button><button id="clear">Clear</button></div>
   <div class="grp"><select id="scene" aria-label="Load a scene"></select><button id="savew">Save world</button></div>
   <span class="sp"></span><span id="stats"></span>
-  <div class="grp"><button id="tipb" aria-pressed="true" title="T">Tips</button><button id="therm">Heat view</button><button id="snd" class="on">Sound</button><button id="setb" aria-expanded="false">Settings</button></div>
+  <div class="grp"><select id="unit" aria-label="Temperature unit" title="Temperature unit"><option value="F">°F</option><option value="C">°C</option><option value="K">K</option></select><button id="tipb" aria-pressed="true" title="T">Tips</button><button id="therm">Heat view</button><button id="snd" class="on">Sound</button><button id="setb" aria-expanded="false">Settings</button></div>
   <div id="settings" hidden>
-    <label>Temperature unit <select id="unit"><option value="C">°C</option><option value="F">°F</option><option value="K">K</option></select></label>
     <label>Room temperature <input type="number" id="amb"></label>
     <label><span>Air has oxygen</span><input type="checkbox" id="air" checked></label>
     <label><span>Open top, gases escape</span><input type="checkbox" id="vent"></label>
@@ -31,7 +30,7 @@
 
 <section class="pan" id="left">
   <div class="tabs" id="ltabs"><button data-t="el" class="on">Elements</button><button data-t="cp">Compounds</button><button data-t="li">Life &amp; boom</button></div>
-  <div id="p-el"><div id="pt"></div><div id="legend"></div></div>
+  <div id="p-el"><input id="eq" type="search" placeholder="Search elements: name, symbol or number" aria-label="Search elements" autocomplete="off" spellcheck="false"><div class="chips" id="elres"></div><div id="pt"></div><div id="legend"></div></div>
   <div id="p-cp" class="scroll" hidden><div class="row find"><input id="q" placeholder="Search name or formula"><select id="cat" aria-label="Category"></select></div><div class="chips" id="cplist"></div></div>
   <div id="p-li" hidden><div class="chips" id="lilist"></div><p class="note">Seeds need soil with water nearby. Drag the monkey to move it.</p></div>
   <div id="info"></div>
@@ -50,10 +49,10 @@
 
 <div id="ghost"></div><div id="tip" role="tooltip"></div>
 
-<script src="js/data.js"></script>
-<script src="js/engine.js"></script>
-<script src="js/render.js"></script>
-<script src="js/scenes.js"></script>
-<script src="js/ui.js"></script>
+<script src="js/data.js?v=5"></script>
+<script src="js/engine.js?v=5"></script>
+<script src="js/render.js?v=5"></script>
+<script src="js/scenes.js?v=5"></script>
+<script src="js/ui.js?v=5"></script>
 </body>
 </html>
