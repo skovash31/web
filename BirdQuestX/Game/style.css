@@ -370,6 +370,9 @@ input[type="text"]:focus {
 .staff-tag[hidden] { display: none; }
 .staff-tag[data-tag="Owner"] { background: linear-gradient(135deg, #ffb400, #ff5a5f); }
 .staff-tag[data-tag="CoOwner"] { background: linear-gradient(135deg, #7b5cff, #3fa9f5); }
+.staff-tag[data-tag="Tester"] { background: linear-gradient(135deg, #22b573, #5ee08a); }
+.staff-tag + .staff-tag { margin-left: 4px; }
+.btn-danger-text { color: #ff8a8a; }
 .hud-name .staff-tag { margin-left: 6px; }
 .admin-toggle { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
 .admin-toggle input { width: 18px; height: 18px; accent-color: var(--gold); }
@@ -404,6 +407,20 @@ input[type="text"]:focus {
     display: flex;
     gap: 10px;
 }
+
+.join-row select {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel-light);
+    color: var(--text);
+    font-family: var(--pixel);
+    font-size: 0.7rem;
+    cursor: pointer;
+}
+.join-row select option { background: #1b2140; color: #fff; }
 
 .join-row input {
     flex: 1;

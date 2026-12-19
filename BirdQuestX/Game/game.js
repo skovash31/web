@@ -88,7 +88,15 @@ const STAFF = {
     'jrfdude14@gmail.com': 'Owner',
     'gabrielkovash7@gmail.com': 'CoOwner'
 };
-const TAG_COLORS = { Owner: '#ffb400', CoOwner: '#7fb2ff' };
+const TAG_COLORS = { Owner: '#ffb400', CoOwner: '#7fb2ff', Tester: '#5ee08a' };
+const TESTER_USERNAME = 'tester'; // this @name always gets a Tester tag (can't be turned off)
+
+// Practice bots. Higher levels think faster, attack and block more, wander less.
+const BOT_LEVELS = {
+    easy:   { label: 'Easy',   thinkTicks: 30, attackChance: 0.03, blockChance: 0.10, wander: 0.35, jumpChance: 0.10 },
+    normal: { label: 'Normal', thinkTicks: 16, attackChance: 0.08, blockChance: 0.30, wander: 0.15, jumpChance: 0.10 },
+    hard:   { label: 'Hard',   thinkTicks: 8,  attackChance: 0.20, blockChance: 0.55, wander: 0.05, jumpChance: 0.15 }
+};
 const PUBLIC_ROOM_SLOTS = 10;
 const JOIN_TIMEOUT = 6000;
 
@@ -167,6 +175,9 @@ let authKnown = false;    // true once Firebase has told us if we're signed in
 let isBanned = false;
 let adminRefs = [];
 let staffTags = {};       // uid -> 'Owner' / 'CoOwner' for staff who turned their tag on
+let fixedTags = {};       // uid -> 'Tester' (set by admins, the player can't turn it off)
+let botMatch = false;     // playing a practice bot instead of a person
+const botState = { level: 'normal', nextThink: 0, plan: { dir: 0, jump: false, drop: false }, blockUntil: 0, lastSwingSeen: 0 };
 let opponentUid = null;   // set once the opponent proved their account
 
 // Who's on the other end of the connection, before the match starts
@@ -266,7 +277,8 @@ function init() {
         'rematch-btn', 'new-opponent-btn', 'menu-btn', 'main-music', 'mode-note',
         'random-match-btn', 'create-room-btn', 'join-code-btn',
         'admin-panel', 'admin-stats', 'admin-find-form', 'admin-find-input', 'admin-status',
-        'admin-found', 'admin-banned', 'admin-players', 'user-badge-tag', 'admin-tag-toggle', 'admin-tag-name'
+        'admin-found', 'admin-banned', 'admin-players', 'user-badge-tag', 'admin-tag-toggle', 'admin-tag-name',
+        'bot-level'
     ].forEach(id => {
         ui[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
     });
@@ -287,6 +299,7 @@ function init() {
     document.getElementById('random-match-btn').addEventListener('click', randomMatch);
     document.getElementById('create-room-btn').addEventListener('click', createRoom);
     document.getElementById('join-code-btn').addEventListener('click', joinRoom);
+    document.getElementById('bot-match-btn').addEventListener('click', startBotMatch);
     ui.roomCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
     document.getElementById('back-to-character-btn').addEventListener('click', backToProfile);
     document.getElementById('leave-btn').addEventListener('click', leaveGame);
@@ -437,10 +450,10 @@ function fileToAvatar(file) {
 function updateBadge() {
     ui.userBadgeImg.src = avatarSrc(myAvatar);
     ui.userBadgeName.textContent = myHandle ? `@${myHandle}` : (myName || 'Player');
-    const myTag = signedInUser && staffTags[signedInUser.uid];
-    ui.userBadgeTag.hidden = !myTag;
-    ui.userBadgeTag.textContent = myTag || '';
-    ui.userBadgeTag.dataset.tag = myTag || '';
+    const myTags = tagsOf(signedInUser && signedInUser.uid);
+    ui.userBadgeTag.hidden = !myTags.length;
+    ui.userBadgeTag.textContent = myTags.join(' · ');
+    ui.userBadgeTag.dataset.tag = myTags[0] || '';
     ui.myHandle.textContent = myHandle ? `@${myHandle}` : '-';
 }
 
@@ -772,6 +785,7 @@ async function handleAuthState(user) {
     friendRefs = [];
     signedInUser = user;
     staffTags = {};
+    fixedTags = {};
     profileData = null;
     profileInitialization = Promise.resolve();
     currentFriends = {};
@@ -837,7 +851,7 @@ async function handleAuthState(user) {
         const friendsPath = `users/${user.uid}/friends`;
         const requestsPath = `friendRequests/${user.uid}`;
         const bannedPath = `banned/${user.uid}`;
-        friendRefs = [friendsPath, requestsPath, bannedPath, 'staffTags'];
+        friendRefs = [friendsPath, requestsPath, bannedPath, 'staffTags', 'fixedTags'];
         listenForStaffTags(user);
         onValue(ref(database, bannedPath), (snapshot) => {
             isBanned = snapshot.exists();
@@ -1017,7 +1031,7 @@ async function fillPlayerLabel(row, label, uid) {
         name.textContent = profile.name || 'Player';
         const handle = document.createElement('code');
         handle.textContent = `@${profile.username || 'unknown'}`;
-        label.replaceChildren(img, name, ...[makeStaffTag(uid)].filter(Boolean), handle);
+        label.replaceChildren(img, name, ...makeTagPills(uid), handle);
     } catch (error) {
         label.textContent = 'Could not load player.';
         showFriendDatabaseError(error);
@@ -1250,30 +1264,58 @@ function isAdmin(user = signedInUser) {
     return !!staffRole(user);
 }
 
-// A small "Owner" / "CoOwner" pill, or null if this player has no tag showing
-function makeStaffTag(uid) {
-    const tag = uid && staffTags[uid];
-    if (tag !== 'Owner' && tag !== 'CoOwner') return null;
-    const pill = document.createElement('span');
-    pill.className = 'staff-tag';
-    pill.dataset.tag = tag;
-    pill.textContent = tag;
-    return pill;
+// Every tag a player shows: their staff tag (if switched on) and a permanent Tester tag
+function tagsOf(uid) {
+    if (!uid) return [];
+    const tags = [];
+    if (staffTags[uid] === 'Owner' || staffTags[uid] === 'CoOwner') tags.push(staffTags[uid]);
+    if (fixedTags[uid] === 'Tester') tags.push('Tester');
+    return tags;
+}
+
+// Small "Owner" / "CoOwner" / "Tester" pills
+function makeTagPills(uid) {
+    return tagsOf(uid).map(tag => {
+        const pill = document.createElement('span');
+        pill.className = 'staff-tag';
+        pill.dataset.tag = tag;
+        pill.textContent = tag;
+        return pill;
+    });
 }
 
 function setNameWithTag(el, name, uid) {
-    const tag = makeStaffTag(uid);
-    el.replaceChildren(document.createTextNode(name), ...(tag ? [tag] : []));
+    el.replaceChildren(document.createTextNode(name), ...makeTagPills(uid));
 }
 
 function listenForStaffTags(user) {
+    const refresh = () => {
+        updateBadge();
+        if (match.phase !== 'idle') updateHud();
+    };
     onValue(ref(database, 'staffTags'), (snapshot) => {
         if (signedInUser !== user) return;
         staffTags = snapshot.val() || {};
-        updateBadge();
-        if (match.phase !== 'idle') updateHud();
         if (ui.adminTagToggle) ui.adminTagToggle.checked = !!staffTags[user.uid];
+        refresh();
     }, (error) => console.error('Could not load staff tags:', error));
+    onValue(ref(database, 'fixedTags'), (snapshot) => {
+        if (signedInUser !== user) return;
+        fixedTags = snapshot.val() || {};
+        refresh();
+    }, (error) => console.error('Could not load tester tags:', error));
+}
+
+// Admins only: make sure whoever owns @tester has the Tester tag
+async function ensureTesterTag() {
+    try {
+        const uid = (await get(ref(database, `usernames/${TESTER_USERNAME}`))).val();
+        if (uid && fixedTags[uid] !== 'Tester') {
+            await set(ref(database, `fixedTags/${uid}`), 'Tester');
+        }
+    } catch (error) {
+        console.error('Could not give @tester the Tester tag:', error);
+    }
 }
 
 function setupAdminPanel() {
@@ -1307,6 +1349,7 @@ function openAdminPanel() {
     ui.adminPanel.hidden = false;
     ui.adminTagName.textContent = staffRole();
     ui.adminTagToggle.checked = !!staffTags[signedInUser.uid];
+    ensureTesterTag();
     adminRefs.forEach(path => off(ref(database, path)));
     adminRefs = ['users', 'banned'];
     let users = {};
@@ -1361,7 +1404,7 @@ function makeAdminRow(uid, user, banned) {
     text.textContent = adminLabel(user) + (banned ? ' (banned)' : '');
     const code = document.createElement('code');
     code.textContent = (user && user.friendCode) || uid.slice(0, 8);
-    label.append(adminAvatar(user), text, ...[makeStaffTag(uid)].filter(Boolean), code);
+    label.append(adminAvatar(user), text, ...makeTagPills(uid), code);
     row.appendChild(label);
 
     // Take down a bad profile picture
@@ -1387,8 +1430,56 @@ function makeAdminRow(uid, user, banned) {
                 showAdminMessage(`Could not change the ban: ${error.message}`, 'error');
             }
         }));
+
+        const removeBtn = makeFriendAction('Remove', () => adminRemoveAccount(uid, user));
+        removeBtn.classList.add('btn-danger-text');
+        row.appendChild(removeBtn);
     }
     return row;
+}
+
+// Delete everything the game stores about a player (not a ban: they can sign up again).
+// Their Firebase sign-in itself can only be deleted in the Firebase console.
+async function adminRemoveAccount(uid, user) {
+    if (!isAdmin() || uid === signedInUser.uid) return;
+    const label = adminLabel(user);
+    if (!confirm(`Remove ${label}'s account?\n\nThis deletes their profile, @name, picture, friend code, friends and friend requests. It is not a ban: they can sign up again.\n\nThis can't be undone.`)) return;
+
+    showAdminMessage(`Removing ${label}...`, 'info');
+    try {
+        const updates = {
+            [`users/${uid}`]: null,
+            [`playerIds/${uid}`]: null,
+            [`matchProofs/${uid}`]: null,
+            [`staffTags/${uid}`]: null,
+            [`fixedTags/${uid}`]: null,
+            [`friendRequests/${uid}`]: null
+        };
+        const profile = (user && user.profile) || {};
+        if (USERNAME_PATTERN.test(profile.username || '')) {
+            const owner = (await get(ref(database, `usernames/${profile.username}`))).val();
+            if (owner === uid) updates[`usernames/${profile.username}`] = null; // free the @name
+        }
+        if (user && FRIEND_CODE_PATTERN.test(user.friendCode || '')) {
+            const owner = (await get(ref(database, `friendCodes/${user.friendCode}`))).val();
+            if (owner === uid) updates[`friendCodes/${user.friendCode}`] = null;
+        }
+        // Take them off their friends' lists
+        Object.keys((user && user.friends) || {}).forEach(friendUid => {
+            updates[`users/${friendUid}/friends/${uid}`] = null;
+        });
+        // Cancel friend requests they sent
+        const allRequests = (await get(ref(database, 'friendRequests'))).val() || {};
+        Object.entries(allRequests).forEach(([recipientUid, senders]) => {
+            if (senders && senders[uid]) updates[`friendRequests/${recipientUid}/${uid}`] = null;
+        });
+
+        await update(ref(database), updates);
+        ui.adminFound.replaceChildren();
+        showAdminMessage(`Removed ${label}.`, 'success');
+    } catch (error) {
+        showAdminMessage(`Could not remove ${label}: ${error.message}. Publish the database rules.`, 'error');
+    }
 }
 
 async function adminFindPlayer(event) {
@@ -1712,7 +1803,12 @@ function startMatch() {
     // New match: attack counters start over on both sides
     [player1, player2].forEach(p => { p.swing = 0; p.swingTick = -9999; });
 
-    ui.roomDisplay.textContent = roomCode === 'PUBLIC' ? 'Random match' : `Room ${roomCode}`;
+    ui.roomDisplay.textContent = roomCode === 'BOT' ? 'Practice vs bot'
+        : roomCode === 'PUBLIC' ? 'Random match' : `Room ${roomCode}`;
+    botState.nextThink = 0;
+    botState.blockUntil = 0;
+    botState.lastSwingSeen = 0;
+    botState.plan = { dir: 0, jump: false, drop: false };
     showScreen('game');
     startRound(1);
 
@@ -1815,6 +1911,7 @@ function updateRematchUi() {
 function requestRematch() {
     if (match.phase !== 'matchOver' || match.opponentLeft || match.rematchMe) return;
     match.rematchMe = true;
+    if (botMatch) match.rematchThem = true; // the bot always wants a rematch
     send({ type: 'rematch' });
     updateRematchUi();
     maybeStartRematch();
@@ -1829,6 +1926,7 @@ function maybeStartRematch() {
 }
 
 function findNewOpponent() {
+    if (botMatch) return leaveGame(); // back to the lobby to pick a bot or a person
     stopMatch();
     closeNetwork();
     showScreen('menu');
@@ -1844,6 +1942,7 @@ function leaveGame() {
 }
 
 function stopMatch() {
+    botMatch = false;
     match.phase = 'idle';
     match.endReason = null;
     ui.matchOver.hidden = true;
@@ -2073,6 +2172,12 @@ function checkAttackHit(attacker, target) {
 
     if (Math.hypot(dx, dy) <= ATTACK_RANGE && inFront) {
         attacker.hasHitThisSwing = true;
+        if (botMatch) {
+            // Offline practice: no one to check with, apply the hit right here
+            const damage = target.blocking ? Math.round(ATTACK_DAMAGE * BLOCK_DAMAGE_MULTIPLIER) : ATTACK_DAMAGE;
+            target.health = Math.max(0, target.health - damage);
+            return;
+        }
         // Send where we are first so the other game can check the hit was possible.
         // Damage is never sent: the other game uses its own numbers.
         sendState(attacker);
@@ -2337,12 +2442,89 @@ function step(now) {
     if (frozen) mine.attacking = false;
     updatePlayer(mine, opponent, frozen);
 
+    if (botMatch) {
+        if (frozen) {
+            opponent.attacking = false;
+            opponent.blocking = false;
+        } else {
+            botThink(opponent, mine);
+        }
+        updatePlayer(opponent, mine, frozen);
+        checkAttackHit(opponent, mine);
+    }
+
     guard.myHistory.push({ x: mine.x, y: mine.y });
     if (guard.myHistory.length > HISTORY_TICKS) guard.myHistory.shift();
 
     checkAttackHit(mine, opponent);
     if (simTick % STATE_SEND_EVERY === 0) sendState(mine);
     runCheatChecks(now);
+}
+
+/* =====================================================================
+   Practice bots
+   ===================================================================== */
+
+function startBotMatch() {
+    randomMatchActive = false;
+    closeNetwork();
+    resetLobbyUi();
+    stopMatch();
+
+    const level = BOT_LEVELS[ui.botLevel.value] ? ui.botLevel.value : 'normal';
+    const birds = Object.keys(BIRDS);
+    botMatch = true;
+    isHost = true;        // we run the whole match ourselves
+    roomCode = 'BOT';
+    botState.level = level;
+    opponentName = `${BOT_LEVELS[level].label} Bot`;
+    opponentAvatar = '';
+    opponentUid = null;
+    matchNo = 0;
+    player1.character = selectedCharacter || 'chicken';
+    player2.character = birds[Math.floor(Math.random() * birds.length)];
+    startMatch();
+    ui.mainMusic.play().catch(() => {});
+}
+
+// The bot "presses keys" like a player would
+function botThink(bot, target) {
+    const level = BOT_LEVELS[botState.level];
+    const plan = botState.plan;
+    const dx = target.x - bot.x;
+    const dy = target.y - bot.y;
+    const dist = Math.hypot(dx, dy);
+
+    // Make a new plan every so often (slower bots think less often)
+    if (simTick >= botState.nextThink) {
+        botState.nextThink = simTick + level.thinkTicks + Math.floor(Math.random() * level.thinkTicks);
+        plan.dir = Math.abs(dx) > ATTACK_RANGE - 20 ? Math.sign(dx) : 0;
+        if (Math.random() < level.wander) plan.dir = Math.floor(Math.random() * 3) - 1;
+        plan.jump = (dy < -40 && Math.abs(dx) < 180) || Math.random() < level.jumpChance;
+        plan.drop = dy > 40;
+    }
+
+    bot.keys.a = plan.dir < 0;
+    bot.keys.d = plan.dir > 0;
+    bot.keys.s = plan.drop;
+    bot.keys.w = plan.jump && bot.onGround;
+    if (bot.keys.w) plan.jump = false;
+    if (plan.dir === 0 && Math.abs(dx) > 2) bot.facing = Math.sign(dx); // turn to face you
+
+    // Block: decide once each time you start an attack nearby
+    if (target.swing !== botState.lastSwingSeen) {
+        botState.lastSwingSeen = target.swing;
+        if (target.attacking && dist < ATTACK_RANGE + 30 && Math.random() < level.blockChance) {
+            botState.blockUntil = simTick + 20;
+        }
+    }
+    bot.blocking = simTick < botState.blockUntil;
+
+    // Attack when you're in reach and in front
+    const facingTarget = dx * bot.facing >= -PLAYER_SIZE / 4;
+    if (!bot.blocking && dist <= ATTACK_RANGE - 5 && facingTarget && Math.random() < level.attackChance) {
+        tryAttack(bot);
+    }
 }
 
 /* =====================================================================
@@ -2358,8 +2540,8 @@ function draw(now) {
 
     drawClouds();
     drawGround();
-    drawBird(player1, nameOf('p1'), isHost, staffTags[uidOf('p1')]);
-    drawBird(player2, nameOf('p2'), !isHost, staffTags[uidOf('p2')]);
+    drawBird(player1, nameOf('p1'), isHost, tagsOf(uidOf('p1')));
+    drawBird(player2, nameOf('p2'), !isHost, tagsOf(uidOf('p2')));
     drawBanner(now);
 }
 
@@ -2401,7 +2583,7 @@ function drawGround() {
     }
 }
 
-function drawBird(player, name, isMe, tag) {
+function drawBird(player, name, isMe, tags = []) {
     const { x, y, character, facing, attacking, blocking, health } = player;
     const bird = BIRDS[character] || BIRDS.chicken;
     const frames = sprites[character] || sprites.chicken;
@@ -2467,12 +2649,13 @@ function drawBird(player, name, isMe, tag) {
     ctx.strokeText(name, x + PLAYER_SIZE / 2, y - 14);
     ctx.fillText(name, x + PLAYER_SIZE / 2, y - 14);
 
-    // Owner / CoOwner tag above the name
-    if (TAG_COLORS[tag]) {
+    // Owner / CoOwner / Tester tags above the name
+    if (tags.length) {
+        const text = tags.join(' · ');
         ctx.font = 'bold 11px Arial';
-        ctx.fillStyle = TAG_COLORS[tag];
-        ctx.strokeText(tag, x + PLAYER_SIZE / 2, y - 29);
-        ctx.fillText(tag, x + PLAYER_SIZE / 2, y - 29);
+        ctx.fillStyle = TAG_COLORS[tags[0]] || '#ffffff';
+        ctx.strokeText(text, x + PLAYER_SIZE / 2, y - 29);
+        ctx.fillText(text, x + PLAYER_SIZE / 2, y - 29);
     }
 
     // Health bar
