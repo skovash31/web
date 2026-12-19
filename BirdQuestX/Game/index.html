@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
     <!-- Username shown in the corner of every menu -->
@@ -17,7 +17,7 @@
         <span id="user-badge-tag" class="staff-tag" hidden></span>
     </button>
 
-    <!-- Admin button: shows for staff on phones/tablets (no \ key there), or to verify a staff email -->
+    <!-- Admin button (left side): opens the admin panel for the Owner and CoOwners, or verifies a staff email -->
     <button id="admin-fab" class="admin-fab" type="button" aria-pressed="false" hidden>Admin</button>
 
     <!-- Profile: picture, name and @name (opens when you press your name in the corner) -->
@@ -310,6 +310,6 @@
     <audio id="main-music" src="../BQX assets/music/Pixel Feathers.mp3" loop></audio>
 
     <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
-    <script type="module" src="game.js"></script>
+    <script type="module" src="game.js?v=3"></script>
 </body>
 </html>

@@ -16,7 +16,7 @@ import {
     set,
     update,
     updateProfile
-} from "../accounts/firebase.js";
+} from "../accounts/firebase.js?v=3";
 
 /* =====================================================================
    Config
@@ -1316,11 +1316,7 @@ function staffEmailRole(user = signedInUser) {
     return user ? STAFF[String(user.email || '').toLowerCase()] || null : null;
 }
 
-function isTouchDevice() {
-    return window.matchMedia('(hover: none) and (pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-}
-
-// The corner Admin button: phones and tablets have no \ key, so staff get a button.
+// The Admin button on the left: always there for staff (phones and tablets have no \ key).
 // A staff account whose email isn't verified yet gets a "Verify email" button instead
 // (the database rules only trust verified emails).
 function updateAdminFab() {
@@ -1328,7 +1324,7 @@ function updateAdminFab() {
     if (!fab) return;
     const role = staffEmailRole();
     const needsVerify = !!role && !signedInUser.emailVerified;
-    fab.hidden = !role || (!needsVerify && !isTouchDevice());
+    fab.hidden = !role;
     const open = !ui.adminPanel.hidden;
     fab.textContent = needsVerify ? 'Verify email' : open ? 'Admin: On' : 'Admin: Off';
     fab.classList.toggle('on', open);
@@ -1418,7 +1414,6 @@ async function ensureTesterTag() {
 
 function setupAdminPanel() {
     ui.adminFab.addEventListener('click', onAdminFab);
-    window.addEventListener('resize', updateAdminFab);
     window.addEventListener('keydown', (e) => {
         if (e.key !== '\\' || e.repeat || isTyping(e)) return;
         if (!isAdmin()) {
