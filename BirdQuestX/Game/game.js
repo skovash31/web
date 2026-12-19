@@ -86,7 +86,8 @@ const PROOF_TIMEOUT = 8000;               // ms to prove you really have an acco
 // so editing this file can open the panel but can't make it work for anyone else.
 const STAFF = {
     'jrfdude14@gmail.com': 'Owner',
-    'gabrielkovash7@gmail.com': 'CoOwner'
+    'gabrielkovash7@gmail.com': 'CoOwner',
+    'gabriel@thatoneidlecat.shop': 'CoOwner'
 };
 const TAG_COLORS = { Owner: '#ffb400', CoOwner: '#7fb2ff', Tester: '#5ee08a' };
 const TESTER_USERNAME = 'tester'; // this @name always gets a Tester tag (can't be turned off)

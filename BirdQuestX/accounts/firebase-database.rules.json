@@ -5,21 +5,21 @@
     "usernames": {
       "$username": {
         ".read": "auth != null",
-        ".write": "(auth != null && ((newData.exists() && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid)) || (!newData.exists() && data.val() === auth.uid && root.child('users').child(auth.uid).child('profile').child('username').val() !== $username))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists())",
+        ".write": "(auth != null && ((newData.exists() && newData.val() === auth.uid && (!data.exists() || data.val() === auth.uid)) || (!newData.exists() && data.val() === auth.uid && root.child('users').child(auth.uid).child('profile').child('username').val() !== $username))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists())",
         ".validate": "$username.matches(/^[a-z0-9_]{3,16}$/) && newData.isString()"
       }
     },
     "playerIds": {
       "$playerId": {
         ".read": "auth != null",
-        ".write": "(auth != null && auth.uid === $playerId && newData.val() === auth.uid) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists())",
+        ".write": "(auth != null && auth.uid === $playerId && newData.val() === auth.uid) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists())",
         ".validate": "newData.isString()"
       }
     },
     "friendCodes": {
       "$code": {
         ".read": "auth != null",
-        ".write": "(auth != null && !data.exists() && newData.val() === auth.uid) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists())",
+        ".write": "(auth != null && !data.exists() && newData.val() === auth.uid) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists())",
         ".validate": "newData.isString() && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/)"
       }
     },
@@ -33,7 +33,7 @@
         "friends": {
           ".read": "auth != null && auth.uid === $uid",
           "$friendUid": {
-            ".write": "(auth != null && ((auth.uid === $uid && (!newData.exists() || root.child('friendRequests').child($uid).child($friendUid).exists())) || (auth.uid === $friendUid && (root.child('friendRequests').child($friendUid).child($uid).exists() || (!newData.exists() && data.exists()))))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists())",
+            ".write": "(auth != null && ((auth.uid === $uid && (!newData.exists() || root.child('friendRequests').child($uid).child($friendUid).exists())) || (auth.uid === $friendUid && (root.child('friendRequests').child($friendUid).child($uid).exists() || (!newData.exists() && data.exists()))))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists())",
             ".validate": "newData.val() === true"
           }
         },
@@ -44,28 +44,28 @@
         },
         "avatar": {
           ".read": "auth != null",
-          ".write": "auth != null && ((auth.uid === $uid && !root.child('banned').child(auth.uid).exists()) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists()))",
+          ".write": "auth != null && ((auth.uid === $uid && !root.child('banned').child(auth.uid).exists()) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists()))",
           ".validate": "newData.isString() && newData.val().length <= 60000 && newData.val().matches(/^data:image\\/(png|jpeg|webp);base64,/)"
         },
-        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists()"
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists()"
       },
-      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com'))"
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop')))"
     },
     "friendRequests": {
       "$recipientUid": {
         ".read": "auth != null && auth.uid === $recipientUid",
         "$senderUid": {
-          ".write": "(auth != null && ((auth.uid === $senderUid && !root.child('banned').child(auth.uid).exists() && $senderUid !== $recipientUid && root.child('playerIds').child($recipientUid).exists()) || (auth.uid === $recipientUid && !newData.exists()))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists())",
+          ".write": "(auth != null && ((auth.uid === $senderUid && !root.child('banned').child(auth.uid).exists() && $senderUid !== $recipientUid && root.child('playerIds').child($recipientUid).exists()) || (auth.uid === $recipientUid && !newData.exists()))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists())",
           ".validate": "newData.hasChildren(['createdAt']) && newData.child('createdAt').isNumber()"
         },
-        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists()"
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists()"
       },
-      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com'))"
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop')))"
     },
     "matchProofs": {
       "$uid": {
         ".read": "auth != null",
-        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists()",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists()",
         "$challenge": {
           ".write": "auth != null && auth.uid === $uid && !root.child('banned').child(auth.uid).exists()",
           ".validate": "$challenge.matches(/^[0-9a-f]{32}$/) && newData.val() === true"
@@ -75,28 +75,28 @@
     "banned": {
       ".read": "auth != null",
       "$uid": {
-        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com'))",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop')))",
         ".validate": "newData.val() === true"
       }
     },
     "staffTags": {
       "$uid": {
         ".read": "auth != null",
-        ".write": "(auth != null && auth.uid === $uid && (!newData.exists() || (auth.token.email_verified === true && ((auth.token.email === 'jrfdude14@gmail.com' && newData.val() === 'Owner') || (auth.token.email === 'gabrielkovash7@gmail.com' && newData.val() === 'CoOwner'))))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists())"
+        ".write": "(auth != null && auth.uid === $uid && (!newData.exists() || (auth.token.email_verified === true && ((auth.token.email === 'jrfdude14@gmail.com' && newData.val() === 'Owner') || ((auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop') && newData.val() === 'CoOwner'))))) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && !newData.exists())"
       },
       ".read": "auth != null"
     },
     "fixedTags": {
       ".read": "auth != null",
       "$uid": {
-        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com'))",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop')))",
         ".validate": "newData.val() === 'Tester'"
       }
     },
     "events": {
       ".read": true,
       "adminAbuse": {
-        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com'))",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop')))",
         ".validate": "newData.hasChildren(['startsAt', 'endsAt', 'effects']) && newData.child('startsAt').isNumber() && newData.child('endsAt').isNumber() && newData.child('endsAt').val() > newData.child('startsAt').val() && newData.child('endsAt').val() - newData.child('startsAt').val() <= 14400000",
         "startsAt": { ".validate": true },
         "endsAt": { ".validate": true },
@@ -116,7 +116,7 @@
     "ffaRooms": {
       "$code": {
         ".read": "auth != null",
-        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && ((!data.exists() && newData.child('host').val() === auth.uid) || (data.child('host').val() === auth.uid && !newData.exists()) || !newData.exists())",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || (auth.token.email === 'gabrielkovash7@gmail.com' || auth.token.email === 'gabriel@thatoneidlecat.shop'))) && ((!data.exists() && newData.child('host').val() === auth.uid) || (data.child('host').val() === auth.uid && !newData.exists()) || !newData.exists())",
         ".validate": "$code.matches(/^[A-HJ-NP-Z2-9]{4}$/) && newData.hasChildren(['host', 'createdAt'])",
         "host": { ".validate": "newData.isString()" },
         "createdAt": { ".validate": "newData.isNumber()" },
