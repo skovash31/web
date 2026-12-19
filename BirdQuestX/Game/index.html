@@ -17,6 +17,9 @@
         <span id="user-badge-tag" class="staff-tag" hidden></span>
     </button>
 
+    <!-- Admin button: shows for staff on phones/tablets (no \ key there), or to verify a staff email -->
+    <button id="admin-fab" class="admin-fab" type="button" aria-pressed="false" hidden>Admin</button>
+
     <!-- Profile: picture, name and @name (opens when you press your name in the corner) -->
     <div id="event-banner" class="event-banner" role="status" aria-live="polite" hidden></div>
 
@@ -32,7 +35,6 @@
                 <div class="avatar-presets" role="group" aria-label="Or use a bird">
                     <button type="button" class="avatar-preset" data-preset="chicken" title="Chicken"><img src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="Chicken"></button>
                     <button type="button" class="avatar-preset" data-preset="rooster" title="Rooster"><img src="../BQX assets/Game Assets/Birds/Rooster/Rooster Idle.png" alt="Rooster"></button>
-                    <button type="button" class="avatar-preset" data-preset="quail" title="Quail"><img src="../BQX assets/Game Assets/Birds/Quail/Quail Idle.png" alt="Quail"></button>
                 </div>
             </div>
         </div>
@@ -68,10 +70,6 @@
             <button type="button" class="character-card pixel-art" data-character="rooster">
                 <img src="../BQX assets/Game Assets/Birds/Rooster/Rooster Idle.png" alt="">
                 <span>Rooster</span>
-            </button>
-            <button type="button" class="character-card" data-character="quail">
-                <img src="../BQX assets/Game Assets/Birds/Quail/Quail Idle.png" alt="">
-                <span>Quail</span>
             </button>
         </div>
 
@@ -111,12 +109,13 @@
             </div>
             <div class="option-card ffa-card">
                 <h2>Free For All</h2>
+                <button id="ffa-public-btn" class="btn btn-primary" type="button">Play Public FFA</button>
                 <div class="join-row">
                     <input type="text" id="ffa-code" placeholder="CODE" maxlength="4" autocapitalize="characters" spellcheck="false" aria-label="FFA room code">
                     <button id="ffa-join-btn" class="btn">Join</button>
                 </div>
                 <button id="ffa-host-btn" class="btn btn-primary" hidden>Host FFA</button>
-                <p class="card-note">Up to 8 birds. Only the Owner and CoOwner can host.</p>
+                <p class="card-note">Public FFA: jump in anytime, no host needed. Private rooms (code) are hosted by the Owner and CoOwner. Up to 8 birds.</p>
             </div>
         </div>
 

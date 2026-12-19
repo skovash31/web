@@ -9,6 +9,7 @@ import {
     database,
     onAuthStateChanged,
     ref,
+    sendEmailVerification,
     remove,
     runTransaction,
     serverTimestamp,
@@ -129,29 +130,37 @@ const AVATAR_MAX = 60000;                 // max characters of a saved picture
 const AVATAR_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const DEFAULT_AVATAR = ASSETS + 'Game Assets/Birds/Chicken/Chicken Idle.png';
 
-// Every playable bird. All the art faces LEFT; the game flips it to face right.
-// "fly" frames play in a loop while the bird is in the air.
+// Every playable bird. "fly" frames play in a loop while the bird is in the air.
+// attack: 'egg' throws an egg forward, anything else is a close-up peck.
+// (The Quail is left out for now; its picture is still in BQX assets.)
 const BIRDS = {
     chicken: {
         name: 'Chicken',
         idle: 'Game Assets/Birds/Chicken/Chicken Idle.png',
         fly: ['Game Assets/Birds/Chicken/Chicken Fly 1.png', 'Game Assets/Birds/Chicken/Chicken Fly 2.png'],
-        pixelArt: true
+        pixelArt: true,
+        attack: 'egg'
     },
     rooster: {
         name: 'Rooster',
         idle: 'Game Assets/Birds/Rooster/Rooster Idle.png',
         fly: [],
         pixelArt: true
-    },
-    quail: {
-        name: 'Quail',
-        idle: 'Game Assets/Birds/Quail/Quail Idle.png',
-        fly: [],
-        pixelArt: false
     }
 };
 const FLY_FRAME_TICKS = 6; // switch flying frame 10 times a second
+// Sets which way the bird pictures are turned when drawn. If birds ever look
+// backwards while walking, switch this between 1 and -1.
+const ART_FACING = 1;
+
+// Chicken eggs: fly straight forward until they hit a bird or go too far
+const EGG_SPEED = 9;                                    // px per step
+const EGG_RANGE = 360;                                  // px before the egg breaks
+const EGG_LIFE_TICKS = Math.ceil(EGG_RANGE / EGG_SPEED);
+const EGG_SIZE = 16;
+const EGG_SRC = { x: 10, y: 17, w: 7, h: 8 };           // the egg inside Egg.png (32x32)
+const NEST_SRC = { x: 9, y: 22, w: 13, h: 6 };          // the nest inside Nest.png (32x32)
+const NEST_WIDTH = 60;
 
 /* =====================================================================
    State
@@ -214,6 +223,7 @@ const guard = {
     swing: 0,             // their attack counter and the step it started on
     swingTick: -9999,
     hitSwings: new Set(), // their attacks that already hit us
+    swingLog: new Map(),  // their recent attacks: swing -> where and when (for eggs)
     pendingHits: new Map(), // our hits waiting for an answer: swing -> time sent
     myHistory: [],
     oppBlockedAt: -Infinity,
@@ -235,6 +245,12 @@ const match = {
 
 const sprites = {};
 let groundImage = null;
+let eggImage = null;
+let nestImage = null;
+let eggs = [];            // eggs in the air: { owner, swing, dir, x, y, traveled, live }
+let nests = [];           // x of each nest this round (birds start in them)
+
+const throwsEggs = (player) => !!(player && BIRDS[player.character] && BIRDS[player.character].attack === 'egg');
 
 function makePlayer(x, facing) {
     return {
@@ -295,7 +311,7 @@ function init() {
         'admin-found', 'admin-banned', 'admin-players', 'user-badge-tag', 'admin-tag-toggle', 'admin-tag-name',
         'bot-level', 'event-banner', 'hud-fx', 'abuse-current', 'abuse-start', 'abuse-length', 'abuse-message',
         'ffa-screen', 'ffa-code', 'ffa-host-btn', 'ffa-code-display', 'ffa-status', 'ffa-players',
-        'ffa-host-controls', 'ffa-bot-level', 'ffa-start-btn'
+        'ffa-host-controls', 'ffa-bot-level', 'ffa-start-btn', 'admin-fab'
     ].forEach(id => {
         ui[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
     });
@@ -304,6 +320,8 @@ function init() {
         sprites[id] = { idle: loadImage(bird.idle), fly: bird.fly.map(loadImage) };
     });
     groundImage = loadImage('Game Assets/ground.png');
+    eggImage = loadImage('Game Assets/Egg.png');
+    nestImage = loadImage('Game Assets/Nest.png');
 
     // Matchmaking waits until we know whether this player has an account
     [ui.randomMatchBtn, ui.createRoomBtn, ui.joinCodeBtn].forEach(b => { b.disabled = true; });
@@ -347,6 +365,7 @@ function showScreen(name) {
     ui.menuScreen.hidden = name !== 'menu';
     ui.gameScreen.hidden = name !== 'game';
     ui.userBadge.hidden = name === 'game';
+    document.body.classList.toggle('in-game', name === 'game');
     renderEventBanner();
     setTimeout(updateChatVisibility, 0); // after the match state settles
 }
@@ -809,6 +828,7 @@ async function handleAuthState(user) {
     friendRefs.forEach(path => off(ref(database, path)));
     friendRefs = [];
     signedInUser = user;
+    updateAdminFab();
     staffTags = {};
     fixedTags = {};
     profileData = null;
@@ -1263,6 +1283,7 @@ function joinRandomRoom(slot) {
 
 function updateModeNote(user) {
     ui.ffaHostBtn.hidden = !staffRole(user);
+    updateAdminFab();
     const blocked = !!user && isBanned;
     [ui.randomMatchBtn, ui.createRoomBtn, ui.joinCodeBtn].forEach(b => { b.disabled = blocked; });
     if (blocked) {
@@ -1288,6 +1309,56 @@ function staffRole(user = signedInUser) {
 
 function isAdmin(user = signedInUser) {
     return !!staffRole(user);
+}
+
+// Staff email, whether or not it's been verified yet
+function staffEmailRole(user = signedInUser) {
+    return user ? STAFF[String(user.email || '').toLowerCase()] || null : null;
+}
+
+function isTouchDevice() {
+    return window.matchMedia('(hover: none) and (pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+}
+
+// The corner Admin button: phones and tablets have no \ key, so staff get a button.
+// A staff account whose email isn't verified yet gets a "Verify email" button instead
+// (the database rules only trust verified emails).
+function updateAdminFab() {
+    const fab = ui.adminFab;
+    if (!fab) return;
+    const role = staffEmailRole();
+    const needsVerify = !!role && !signedInUser.emailVerified;
+    fab.hidden = !role || (!needsVerify && !isTouchDevice());
+    const open = !ui.adminPanel.hidden;
+    fab.textContent = needsVerify ? 'Verify email' : open ? 'Admin: On' : 'Admin: Off';
+    fab.classList.toggle('on', open);
+    fab.setAttribute('aria-pressed', String(open));
+}
+
+async function onAdminFab() {
+    const user = signedInUser;
+    if (!user || !staffEmailRole(user)) return;
+    if (!user.emailVerified) return verifyStaffEmail(user);
+    if (ui.adminPanel.hidden) openAdminPanel();
+    else closeAdminPanel();
+}
+
+async function verifyStaffEmail(user) {
+    try {
+        await user.reload(); // did they already click the link?
+        if (signedInUser !== user) return;
+        if (user.emailVerified) {
+            await user.getIdToken(true); // new sign-in token so the database sees it
+            updateModeNote(user);
+            openAdminPanel();
+            return;
+        }
+        await sendEmailVerification(user);
+        alert(`We sent a link to ${user.email}. Open it, then come back and press "Verify email" again to unlock the admin panel.`);
+    } catch (error) {
+        console.error('Email verification failed:', error);
+        alert(`Couldn't verify your email: ${String(error.message || error).replace('Firebase: ', '')}`);
+    }
 }
 
 // Every tag a player shows: their staff tag (if switched on) and a permanent Tester tag
@@ -1346,9 +1417,18 @@ async function ensureTesterTag() {
 }
 
 function setupAdminPanel() {
+    ui.adminFab.addEventListener('click', onAdminFab);
+    window.addEventListener('resize', updateAdminFab);
     window.addEventListener('keydown', (e) => {
         if (e.key !== '\\' || e.repeat || isTyping(e)) return;
-        if (!isAdmin()) return;
+        if (!isAdmin()) {
+            // Staff email that isn't verified yet: help them verify it
+            if (staffEmailRole() && !signedInUser.emailVerified) {
+                e.preventDefault();
+                verifyStaffEmail(signedInUser);
+            }
+            return;
+        }
         e.preventDefault();
         if (ui.adminPanel.hidden) openAdminPanel();
         else closeAdminPanel();
@@ -1380,6 +1460,7 @@ function setupAdminPanel() {
 function openAdminPanel() {
     if (!isAdmin()) return;
     ui.adminPanel.hidden = false;
+    updateAdminFab();
     renderRoomPowers();
     ui.adminTagName.textContent = staffRole();
     ui.adminTagToggle.checked = !!staffTags[signedInUser.uid];
@@ -1400,6 +1481,7 @@ function closeAdminPanel() {
     ui.adminPanel.hidden = true;
     adminRefs.forEach(path => off(ref(database, path)));
     adminRefs = [];
+    updateAdminFab();
 }
 
 function showAdminMessage(message, type) {
@@ -1782,8 +1864,9 @@ function handleNetworkData(data) {
                 : 'That room is for players with accounts. Guests can only play other guests.');
             break;
 
-        case 'state':
+        case 'state': {
             if (match.phase === 'idle' || data.match !== matchNo || data.round !== match.round) break;
+            const swingBefore = guard.swing;
             if (!acceptOpponentState(data)) break;
             opponent.x = data.x;
             opponent.y = data.y;
@@ -1793,7 +1876,12 @@ function handleNetworkData(data) {
             opponent.blocking = !!data.blocking;
             if (opponent.blocking) guard.oppBlockedAt = performance.now();
             // Health is NOT taken from the opponent: both games count it from checked hits
+            if (guard.swing !== swingBefore && throwsEggs(opponent)) {
+                opponent.swing = guard.swing;
+                spawnEgg(opponent, false, Math.max(0, data.tick - data.swingTick));
+            }
             break;
+        }
 
         case 'hit':
             handleIncomingHit(data);
@@ -1859,6 +1947,7 @@ function startMatch() {
     guard.swing = 0;
     guard.swingTick = -9999;
     guard.hitSwings.clear();
+    guard.swingLog.clear();
     // New match: attack counters start over on both sides
     [player1, player2].forEach(p => { p.swing = 0; p.swingTick = -9999; });
 
@@ -1897,6 +1986,8 @@ function startRound(round) {
     guard.myHistory = [];
     guard.oppBlockedAt = -Infinity;
     guard.koSeenAt = null;
+    eggs = [];
+    nests = [SPAWN.p1, SPAWN.p2];
     updateHud();
 }
 
@@ -2134,6 +2225,47 @@ function tryAttack(player) {
     player.attackEndTick = simTick + ATTACK_TICKS;
     player.attackReadyTick = simTick + Math.round(COOLDOWN_TICKS * fx.cooldown);
     player.hasHitThisSwing = false;
+    // Chickens throw an egg. In FFA only the host runs the eggs (joiners just draw them).
+    if (throwsEggs(player) && (!ffa.active || ffa.isHost)) spawnEgg(player, true);
+}
+
+// live: this game decides if the egg hits. Eggs we only see (the opponent's) aren't live.
+// ahead: steps the egg has already flown (it was thrown a moment before we heard about it)
+function spawnEgg(owner, live, ahead = 0) {
+    const dir = owner.facing === -1 ? -1 : 1;
+    const egg = {
+        owner,
+        swing: owner.swing,
+        dir,
+        x: dir === 1 ? owner.x + PLAYER_SIZE - EGG_SIZE / 2 : owner.x - EGG_SIZE / 2,
+        y: owner.y + PLAYER_SIZE * 0.35,
+        traveled: 0,
+        live
+    };
+    eggs.push(egg);
+    for (let i = 0; i < Math.min(ahead, EGG_LIFE_TICKS); i++) moveEgg(egg);
+}
+
+function moveEgg(egg) {
+    egg.x += egg.dir * EGG_SPEED;
+    egg.traveled += EGG_SPEED;
+}
+
+function eggTouches(egg, bird) {
+    return egg.x < bird.x + PLAYER_SIZE && egg.x + EGG_SIZE > bird.x &&
+           egg.y < bird.y + PLAYER_SIZE && egg.y + EGG_SIZE > bird.y;
+}
+
+// Move every egg one step. onHit(egg, bird) runs when a live egg hits a bird.
+function stepEggs(birds, onHit) {
+    eggs = eggs.filter(egg => {
+        moveEgg(egg);
+        if (egg.traveled > EGG_RANGE || egg.x < -EGG_SIZE || egg.x > CANVAS_WIDTH) return false;
+        const target = birds.find(b => b !== egg.owner && b.alive !== false && eggTouches(egg, b));
+        if (!target) return true;
+        if (egg.live) onHit(egg, target);
+        return false; // splat
+    });
 }
 
 function overlaps(a, b) {
@@ -2227,6 +2359,7 @@ function updatePlayer(player, opponent, frozen) {
 
 function checkAttackHit(attacker, target) {
     if (!attacker.attacking || attacker.hasHitThisSwing || match.phase !== 'fight') return;
+    if (throwsEggs(attacker)) return; // their egg does the hitting
 
     const dx = target.x - attacker.x;
     const dy = target.y - attacker.y;
@@ -2366,6 +2499,12 @@ function acceptOpponentState(d) {
         return false;
     }
 
+    if (d.swing !== guard.swing) {
+        guard.swingLog.set(d.swing, { tick: swingTick, x: d.x, y: d.y, facing: d.facing === -1 ? -1 : 1 });
+        for (const swing of guard.swingLog.keys()) {
+            if (swing < d.swing - 6) guard.swingLog.delete(swing);
+        }
+    }
     guard.swing = d.swing;
     guard.swingTick = swingTick;
     guard.rise = rise;
@@ -2386,6 +2525,8 @@ function handleIncomingHit(d) {
     const fighting = match.phase === 'fight' ||
         (match.phase === 'intro' && performance.now() - match.phaseTime > ROUND_INTRO_TIME - 500);
     if (!fighting || mine.health <= 0) return reply(0, 'notFighting');
+
+    if (throwsEggs(opponent)) return checkEggHit(d, reply, mine);
 
     if (d.swing !== guard.swing || guard.hitSwings.has(d.swing)) {
         addStrikes(2, 'hit with an attack that was not made');
@@ -2410,6 +2551,35 @@ function handleIncomingHit(d) {
     }
 
     guard.hitSwings.add(d.swing);
+    const damage = hitDamage(mine.blocking);
+    mine.health = Math.max(0, mine.health - damage);
+    reply(damage, 'ok');
+}
+
+// The opponent says their egg hit us. The egg flies straight from where they threw it,
+// so we must have been in its path (at roughly its height) while it was in the air.
+function checkEggHit(d, reply, mine) {
+    const thrown = guard.swingLog.get(d.swing);
+    if (!thrown || guard.hitSwings.has(d.swing)) {
+        addStrikes(2, 'hit with an egg that was not thrown');
+        return reply(0, 'badSwing');
+    }
+    if (guard.last.tick - thrown.tick > EGG_LIFE_TICKS + 30) {
+        addStrikes(2, 'egg hit after it should have broken');
+        return reply(0, 'tooLate');
+    }
+    const eggY = thrown.y + PLAYER_SIZE * 0.35;
+    const inPath = guard.myHistory.some(p => {
+        const ahead = (p.x - thrown.x) * thrown.facing;
+        return ahead >= -PLAYER_SIZE - 12 && ahead <= EGG_RANGE + PLAYER_SIZE + 12 &&
+               eggY + EGG_SIZE > p.y - 12 && eggY < p.y + PLAYER_SIZE + 12;
+    });
+    if (!inPath) {
+        addStrikes(2, 'egg hit from out of its path');
+        return reply(0, 'outOfRange');
+    }
+    guard.hitSwings.add(d.swing);
+    eggs = eggs.filter(egg => !(egg.owner === them() && egg.swing === d.swing));
     const damage = hitDamage(mine.blocking);
     mine.health = Math.max(0, mine.health - damage);
     reply(damage, 'ok');
@@ -2522,6 +2692,18 @@ function step(now) {
 
     guard.myHistory.push({ x: mine.x, y: mine.y });
     if (guard.myHistory.length > HISTORY_TICKS) guard.myHistory.shift();
+
+    stepEggs([player1, player2], (egg, target) => {
+        if (match.phase !== 'fight' || target.health <= 0) return;
+        if (botMatch) {
+            target.health = Math.max(0, target.health - hitDamage(target.blocking));
+            return;
+        }
+        // Our egg hit them: same as a peck, the other game checks it and takes the damage
+        sendState(mine);
+        send({ type: 'hit', match: matchNo, round: match.round, swing: egg.swing });
+        guard.pendingHits.set(egg.swing, performance.now());
+    });
 
     checkAttackHit(mine, opponent);
     if (simTick % STATE_SEND_EVERY === 0) sendState(mine);
@@ -2753,7 +2935,9 @@ function botThink(bot, target, ai = botState) {
     // Make a new plan every so often (slower bots think less often)
     if (simTick >= ai.nextThink) {
         ai.nextThink = simTick + level.thinkTicks + Math.floor(Math.random() * level.thinkTicks);
-        plan.dir = Math.abs(dx) > ATTACK_RANGE - 20 ? Math.sign(dx) : 0;
+        // Egg throwers keep some distance, peckers walk right up to you
+        const keepAway = throwsEggs(bot) ? 220 : ATTACK_RANGE - 20;
+        plan.dir = Math.abs(dx) > keepAway ? Math.sign(dx) : 0;
         if (Math.random() < level.wander) plan.dir = Math.floor(Math.random() * 3) - 1;
         plan.jump = (dy < -40 && Math.abs(dx) < 180) || Math.random() < level.jumpChance;
         plan.drop = dy > 40;
@@ -2769,7 +2953,11 @@ function botThink(bot, target, ai = botState) {
     // Block: decide once each time you start an attack nearby
     if (target.swing !== ai.lastSwingSeen) {
         ai.lastSwingSeen = target.swing;
-        if (target.attacking && dist < ATTACK_RANGE + 30 && Math.random() < level.blockChance) {
+        const eggComing = throwsEggs(target) && Math.abs(dy) < PLAYER_SIZE && Math.abs(dx) < EGG_RANGE &&
+            dx * target.facing < 0; // they're facing us
+        if (target.attacking && eggComing && Math.random() < level.blockChance) {
+            ai.blockUntil = simTick + Math.ceil(Math.abs(dx) / EGG_SPEED) + 12;
+        } else if (target.attacking && dist < ATTACK_RANGE + 30 && Math.random() < level.blockChance) {
             ai.blockUntil = simTick + 20;
         }
     }
@@ -2777,7 +2965,10 @@ function botThink(bot, target, ai = botState) {
 
     // Attack when you're in reach and in front
     const facingTarget = dx * bot.facing >= -PLAYER_SIZE / 4;
-    if (!bot.blocking && dist <= ATTACK_RANGE - 5 && facingTarget && Math.random() < level.attackChance) {
+    const inReach = throwsEggs(bot)
+        ? Math.abs(dy) < PLAYER_SIZE * 0.6 && Math.abs(dx) < EGG_RANGE - 40
+        : dist <= ATTACK_RANGE - 5;
+    if (!bot.blocking && inReach && facingTarget && Math.random() < level.attackChance) {
         tryAttack(bot);
     }
 }
@@ -2946,6 +3137,13 @@ function sendChat(raw) {
 
 const FFA_ROOM_PREFIX = 'bqx-ffa-';
 const FFA_MAX_BIRDS = 8;
+// Public FFA: anyone with an account can jump in, nobody has to host it.
+// The first bird in a public room quietly runs it; rounds start by themselves.
+const FFA_PUBLIC_PREFIX = 'bqx-ffa-pub-';
+const FFA_PUBLIC_SLOTS = 5;          // room 1 fills up first, then room 2...
+const FFA_PUBLIC_COUNTDOWN = 5;      // seconds between rounds
+const FFA_PUBLIC_BOT_WAIT = 10000;   // alone this long? a bot joins so you can play
+const HOST_UID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/;
 const FAR_AWAY = Object.freeze({ x: -10000, y: -10000 });
 
 const ffa = {
@@ -2961,7 +3159,13 @@ const ffa = {
     proxy: null,       // joiner: the keys we press, sent to the host
     party: false,
     winnerId: null,
-    nextBotId: 1
+    nextBotId: 1,
+    public: false,     // a public room (no host controls, rounds start by themselves)
+    slot: 1,
+    publicTimer: null,
+    countdown: 0,
+    aloneSince: 0,
+    joinTries: 0
 };
 
 function ffaPlayer(id) { return ffa.players.find(p => p.id === id); }
@@ -2992,6 +3196,7 @@ function makeFfaPlayer(id, info) {
 }
 
 function setupFFA() {
+    document.getElementById('ffa-public-btn').addEventListener('click', () => { ffa.joinTries = 0; joinPublicFFA(1); });
     ui.ffaHostBtn.addEventListener('click', hostFFA);
     document.getElementById('ffa-join-btn').addEventListener('click', joinFFA);
     ui.ffaCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinFFA(); });
@@ -3053,13 +3258,18 @@ async function hostFFA() {
     renderFFALobby('Starting room...');
 }
 
-function ffaRefuse(conn, reason) {
-    try { conn.send({ type: 'ffaRefuse', reason }); } catch (e) { /* closed */ }
+function ffaRefuse(conn, reason, full = false) {
+    try { conn.send({ type: 'ffaRefuse', reason, full }); } catch (e) { /* closed */ }
     setTimeout(() => conn.close(), 400);
 }
 
 function ffaAcceptConnection(conn) {
     const pending = { info: null, challenge: null, timer: null };
+
+    // Public rooms have no database entry, so tell joiners which account runs this room
+    const sendHostId = () => { if (ffa.public) conn.send({ type: 'ffaHostId', uid: signedInUser.uid }); };
+    if (conn.open) sendHostId();
+    else conn.on('open', sendHostId);
 
     conn.on('data', async (data) => {
         if (!data || typeof data !== 'object' || !ffa.active || !ffa.isHost) return;
@@ -3068,8 +3278,8 @@ function ffaAcceptConnection(conn) {
         switch (data.type) {
             case 'ffaJoin': {
                 if (pending.info || player) return;
-                if (match.phase !== 'idle') return ffaRefuse(conn, 'A round is being played. Try again in a moment.');
-                if (ffa.players.length >= FFA_MAX_BIRDS) return ffaRefuse(conn, 'The room is full.');
+                if (match.phase !== 'idle' && !ffa.public) return ffaRefuse(conn, 'A round is being played. Try again in a moment.');
+                if (ffa.players.filter(p => !p.isBot).length >= FFA_MAX_BIRDS) return ffaRefuse(conn, 'The room is full.', true);
                 if (typeof data.uid !== 'string' || !/^[A-Za-z0-9_-]{10,128}$/.test(data.uid)) {
                     return ffaRefuse(conn, 'You need an account to join FFA.');
                 }
@@ -3090,8 +3300,19 @@ function ffaAcceptConnection(conn) {
                     ok = (await get(ref(database, `matchProofs/${pending.info.uid}/${pending.challenge}`))).val() === true;
                 } catch (error) { console.error('FFA proof check failed:', error); }
                 if (!ok) return ffaRefuse(conn, "Couldn't confirm your account.");
-                if (match.phase !== 'idle' || ffa.players.length >= FFA_MAX_BIRDS) return ffaRefuse(conn, 'The room is full or a round is being played.');
-                ffa.players.push(makeFfaPlayer(conn.peer, { ...pending.info, isBot: false, wins: 0 }));
+                if (ffa.public) {
+                    if (ffa.players.filter(p => !p.isBot).length >= FFA_MAX_BIRDS) return ffaRefuse(conn, 'The room is full.', true);
+                    // Make room by sending a bot home (between rounds)
+                    if (match.phase === 'idle' && ffa.players.length >= FFA_MAX_BIRDS) {
+                        const bot = ffa.players.find(p => p.isBot);
+                        if (bot) ffa.players = ffa.players.filter(p => p !== bot);
+                    }
+                } else if (match.phase !== 'idle' || ffa.players.length >= FFA_MAX_BIRDS) {
+                    return ffaRefuse(conn, 'The room is full or a round is being played.');
+                }
+                const newcomer = makeFfaPlayer(conn.peer, { ...pending.info, isBot: false, wins: 0 });
+                if (match.phase !== 'idle') newcomer.alive = false; // public room: watch, then play next round
+                ffa.players.push(newcomer);
                 ffa.conns.set(conn.peer, conn);
                 conn.send({ type: 'ffaWelcome', yourId: conn.peer });
                 ffaBroadcastRoster();
@@ -3145,7 +3366,10 @@ function ffaBroadcastRoster() {
 function ffaAddBot() {
     if (!ffa.isHost || match.phase !== 'idle') return;
     if (ffa.players.length >= FFA_MAX_BIRDS) return renderFFALobby('The room is full.');
-    const level = BOT_LEVELS[ui.ffaBotLevel.value] ? ui.ffaBotLevel.value : 'normal';
+    ffaPushBot(BOT_LEVELS[ui.ffaBotLevel.value] ? ui.ffaBotLevel.value : 'normal');
+}
+
+function ffaPushBot(level) {
     const birds = Object.keys(BIRDS);
     const number = ffa.nextBotId++;
     ffa.players.push(makeFfaPlayer(`bot${number}`, {
@@ -3176,6 +3400,8 @@ function ffaStartRound() {
     ffa.party = fx.party;
     ffa.winnerId = null;
     ffa.players.forEach((p, i) => ffaSpawn(p, i, ffa.players.length));
+    eggs = [];
+    nests = ffa.players.map(p => p.x);
     match.round += 1;
     match.phase = 'intro';
     match.phaseTime = performance.now();
@@ -3215,6 +3441,7 @@ function ffaApplyInput(player) {
 
 function ffaCheckHit(attacker, target) {
     if (!attacker.attacking || attacker.hasHitThisSwing || !target.alive) return;
+    if (throwsEggs(attacker)) return; // their egg does the hitting
     const dx = target.x - attacker.x;
     const dy = target.y - attacker.y;
     if (Math.hypot(dx, dy) <= ATTACK_RANGE && dx * attacker.facing >= -PLAYER_SIZE / 4) {
@@ -3265,6 +3492,9 @@ function ffaStep(now) {
     if (!roundFrozen) {
         for (const a of alive) for (const t of alive) if (a !== t && !a.frozen) ffaCheckHit(a, t);
     }
+    stepEggs(alive, (egg, target) => {
+        if (!roundFrozen) target.health = Math.max(0, target.health - hitDamage(target.blocking));
+    });
 
     if (match.phase === 'fight') {
         let changed = false;
@@ -3297,7 +3527,9 @@ function ffaBroadcastState(now) {
         players: ffa.players.map(p => ({
             id: p.id, x: round1(p.x), y: round1(p.y), vy: round1(p.vy), facing: p.facing,
             health: p.health, alive: p.alive, blocking: p.blocking, attacking: p.attacking, frozen: p.frozen
-        }))
+        })),
+        eggs: eggs.map(e => ({ x: round1(e.x), y: round1(e.y), dir: e.dir, traveled: e.traveled })),
+        nests: nests.map(round1)
     });
 }
 
@@ -3460,7 +3692,11 @@ async function joinFFA() {
             conn.send({ type: 'prove', challenge }); // check the host really owns this room
         });
         conn.on('data', (data) => { if (connection === conn) ffaJoinerData(conn, data, challenge); });
-        conn.on('close', () => { if (connection === conn && ffa.active) leaveFFA('The FFA room closed.'); });
+        conn.on('close', () => {
+            if (connection !== conn || !ffa.active) return;
+            if (ffa.public) publicRoomLost();
+            else leaveFFA('The FFA room closed.');
+        });
     });
     currentPeer.on('error', (err) => {
         if (peer !== currentPeer) return;
@@ -3474,11 +3710,20 @@ async function joinFFA() {
 async function ffaJoinerData(conn, data, challenge) {
     if (!data || typeof data !== 'object' || !ffa.active || ffa.isHost) return;
     switch (data.type) {
+        case 'ffaHostId':
+            // Public room: whoever runs it just has to prove they have an account
+            if (ffa.public && !ffa.hostUid && typeof data.uid === 'string' && HOST_UID_PATTERN.test(data.uid)) {
+                ffa.hostUid = data.uid;
+            }
+            break;
+        case 'ffaNotice':
+            if (match.phase === 'idle') renderFFALobby(String(data.text || '').slice(0, 120));
+            break;
         case 'prove':
             proveMyAccount(data.challenge, conn);
             break;
         case 'proved': {
-            if (ffa.hostVerified) return;
+            if (ffa.hostVerified || !ffa.hostUid) return;
             let ok = false;
             try {
                 ok = (await get(ref(database, `matchProofs/${ffa.hostUid}/${challenge}`))).val() === true;
@@ -3495,6 +3740,12 @@ async function ffaJoinerData(conn, data, challenge) {
             ffaMaybeShowLobby();
             break;
         case 'ffaRefuse':
+            if (ffa.public && data.full && ffa.slot < FFA_PUBLIC_SLOTS) {
+                const next = ffa.slot + 1;
+                leaveFFA('', true);
+                joinPublicFFA(next); // that room is full, try the next one
+                break;
+            }
             leaveFFA(String(data.reason || 'You could not join.').slice(0, 120));
             break;
         case 'ffaRoster':
@@ -3511,7 +3762,8 @@ async function ffaJoinerData(conn, data, challenge) {
             }
             break;
         case 'ffaClosed':
-            leaveFFA('The host closed the FFA room.');
+            if (ffa.public) publicRoomLost();
+            else leaveFFA('The host closed the FFA room.');
             break;
     }
 }
@@ -3521,7 +3773,7 @@ function ffaMaybeShowLobby() {
     showStatus('', '');
     showScreen('ffa');
     clearChat();
-    renderFFALobby('Waiting for the host to start...');
+    renderFFALobby(ffa.public ? 'Joined! The next round starts by itself.' : 'Waiting for the host to start...');
 }
 
 function ffaApplyRoster(list) {
@@ -3547,6 +3799,11 @@ function ffaApplyState(state) {
     if (Number.isFinite(state.round)) match.round = state.round;
     ffa.winnerId = typeof state.winnerId === 'string' ? state.winnerId : null;
     ffa.party = !!state.party;
+    // The host runs the eggs; we just draw them
+    eggs = (Array.isArray(state.eggs) ? state.eggs : []).slice(0, 64)
+        .filter(e => e && [e.x, e.y, e.traveled].every(Number.isFinite))
+        .map(e => ({ owner: null, swing: 0, dir: e.dir === -1 ? -1 : 1, x: e.x, y: e.y, traveled: e.traveled, live: false }));
+    nests = (Array.isArray(state.nests) ? state.nests : []).slice(0, FFA_MAX_BIRDS).filter(Number.isFinite);
     (Array.isArray(state.players) ? state.players : []).forEach(sp => {
         const p = sp && ffaPlayer(sp.id);
         if (!p || ![sp.x, sp.y, sp.health].every(Number.isFinite)) return;
@@ -3587,13 +3844,13 @@ function ffaShowGame() {
 function renderFFALobby(message) {
     if (!ffa.active) return;
     const code = document.createElement('strong');
-    code.textContent = ffa.code;
-    ui.ffaCodeDisplay.replaceChildren(document.createTextNode('Room code: '), code);
+    code.textContent = ffa.public ? `Public FFA · Room ${ffa.slot}` : ffa.code;
+    ui.ffaCodeDisplay.replaceChildren(...(ffa.public ? [code] : [document.createTextNode('Room code: '), code]));
     if (message !== undefined) {
         ui.ffaStatus.textContent = message;
         ui.ffaStatus.hidden = !message;
     }
-    ui.ffaHostControls.hidden = !ffa.isHost;
+    ui.ffaHostControls.hidden = !ffa.isHost || ffa.public;
     ui.ffaStartBtn.disabled = ffa.players.length < 2;
     ui.ffaPlayers.replaceChildren(...ffa.players.map(p => {
         const row = document.createElement('li');
@@ -3605,12 +3862,12 @@ function renderFFALobby(message) {
         img.alt = '';
         img.src = avatarSrc(p.avatar);
         const name = document.createElement('span');
-        name.textContent = `${p.name}${p.id === ffa.myId ? ' (you)' : ''}${p.id === 'host' ? ' · host' : ''}`;
+        name.textContent = `${p.name}${p.isBot ? ' (bot)' : ''}${p.id === ffa.myId ? ' (you)' : ''}${p.id === 'host' && !ffa.public ? ' · host' : ''}`;
         const extra = document.createElement('code');
         extra.textContent = `${BIRDS[p.character].name} · ${p.wins} win${p.wins === 1 ? '' : 's'}${p.muted ? ' · muted' : ''}`;
         label.append(img, name, ...makeTagPills(p.uid), extra);
         row.appendChild(label);
-        if (ffa.isHost && p.id !== 'host') {
+        if (ffa.isHost && p.id !== 'host' && (!ffa.public || isAdmin())) {
             row.appendChild(makeFriendAction(p.isBot ? 'Remove' : 'Kick', () => roomPower(p.id, 'kick')));
         }
         return row;
@@ -3618,16 +3875,21 @@ function renderFFALobby(message) {
     updateChatVisibility();
 }
 
-function leaveFFA(message) {
+// quiet: we're about to join another public room, so don't flash the menu
+function leaveFFA(message, quiet = false) {
     if (!ffa.active) return;
     const wasHost = ffa.isHost;
     const code = ffa.code;
+    const wasPublic = ffa.public;
     const conns = [...ffa.conns.values()];
     if (wasHost) {
         ffaBroadcast({ type: 'ffaClosed' });
-        remove(ref(database, `ffaRooms/${code}`)).catch(() => {});
+        if (!wasPublic) remove(ref(database, `ffaRooms/${code}`)).catch(() => {});
     }
-    Object.assign(ffa, { active: false, isHost: false, code: '', myId: '', players: [], winnerId: null, welcomed: false, hostVerified: false });
+    clearInterval(ffa.publicTimer);
+    eggs = [];
+    nests = [];
+    Object.assign(ffa, { active: false, isHost: false, code: '', myId: '', players: [], winnerId: null, welcomed: false, hostVerified: false, public: false, publicTimer: null, countdown: 0, aloneSince: 0 });
     ffa.conns.clear();
     match.phase = 'idle';
     fx = { ...NO_FX };
@@ -3643,13 +3905,168 @@ function leaveFFA(message) {
         if (oldPeer) oldPeer.destroy();
     }, 300);
     renderRoomPowers();
+    if (quiet) return;
     showScreen('menu');
     showStatus(message || '', message ? 'error' : '');
     updateChatVisibility();
 }
 
+/* ---------- Public FFA (no host needed) ---------- */
+
+// Try public room `slot`: join whoever runs it, or run it ourselves if it's empty
+function joinPublicFFA(slot = 1) {
+    if (!signedInUser) return showStatus('You need an account to play FFA. Sign in first.', 'error');
+    if (isBanned) return showStatus('This account is banned from online matches.', 'error');
+    if (slot > FFA_PUBLIC_SLOTS) return showStatus('Every public FFA room is full. Try again soon!', 'error');
+    if (++ffa.joinTries > 20) return showStatus("Couldn't get into a public FFA room. Try again.", 'error');
+
+    randomMatchActive = false;
+    if (ffa.active) leaveFFA('', true);
+    stopMatch();
+    closeNetwork();
+    resetLobbyUi();
+    showScreen('menu');
+    showStatus('Finding a public FFA room...', 'info');
+
+    Object.assign(ffa, {
+        active: true, isHost: false, public: true, slot, code: `P${slot}`, myId: '', hostUid: null,
+        hostVerified: false, welcomed: false, players: [], winnerId: null, party: false
+    });
+    ffa.proxy = makePlayer(0, 1);
+    match.phase = 'idle';
+    const challenge = randomChallenge();
+    const roomId = FFA_PUBLIC_PREFIX + slot;
+
+    const currentPeer = new Peer();
+    peer = currentPeer;
+    currentPeer.on('open', () => {
+        if (peer !== currentPeer) return;
+        const conn = currentPeer.connect(roomId, { reliable: true });
+        connection = conn;
+        conn.on('open', () => {
+            conn.send({
+                type: 'ffaJoin', name: myName, character: selectedCharacter || 'chicken',
+                avatar: isValidAvatar(myAvatar) ? myAvatar : '', uid: signedInUser.uid
+            });
+            conn.send({ type: 'prove', challenge });
+        });
+        conn.on('data', (data) => { if (connection === conn) ffaJoinerData(conn, data, challenge); });
+        conn.on('close', () => {
+            if (connection === conn && ffa.active) publicRoomLost();
+        });
+    });
+    currentPeer.on('error', (err) => {
+        if (peer !== currentPeer) return;
+        if (err.type === 'peer-unavailable') {
+            // Nobody is running this room yet: we'll run it
+            runPublicFFA(slot);
+        } else {
+            leaveFFA('Connection error: ' + err.type);
+        }
+    });
+    setTimeout(() => {
+        if (peer === currentPeer && ffa.active && !ffa.isHost && !(ffa.welcomed && ffa.hostVerified)) {
+            leaveFFA("Couldn't join the public FFA room.");
+        }
+    }, PROOF_TIMEOUT + 4000);
+}
+
+// The bird running our public room left: find (or become) the new one
+function publicRoomLost() {
+    leaveFFA('', true);
+    showScreen('menu');
+    showStatus('The room changed hands, finding it again...', 'info');
+    ffa.joinTries = 0;
+    // Wait a random moment so everyone doesn't try to run the room at once
+    setTimeout(() => { if (!ffa.active && match.phase === 'idle') joinPublicFFA(1); }, 400 + Math.random() * 1600);
+}
+
+function runPublicFFA(slot) {
+    closeNetwork();
+    Object.assign(ffa, {
+        active: true, isHost: true, public: true, slot, code: `P${slot}`, myId: 'host',
+        hostUid: signedInUser.uid, hostVerified: true, welcomed: true, players: [], winnerId: null,
+        party: false, countdown: 0, aloneSince: Date.now()
+    });
+    ffa.conns.clear();
+    ffa.players.push(makeFfaPlayer('host', { name: myName, character: selectedCharacter, avatar: myAvatar, uid: signedInUser.uid }));
+    match.phase = 'idle';
+    match.round = 0;
+
+    const currentPeer = new Peer(FFA_PUBLIC_PREFIX + slot);
+    peer = currentPeer;
+    currentPeer.on('connection', (conn) => {
+        if (peer !== currentPeer) return conn.close();
+        ffaAcceptConnection(conn);
+    });
+    currentPeer.on('error', (err) => {
+        if (peer !== currentPeer) return;
+        if (err.type === 'unavailable-id') {
+            // Someone else started running it a moment before us: join them
+            leaveFFA('', true);
+            joinPublicFFA(slot);
+        } else if (err.type !== 'peer-unavailable') {
+            renderFFALobby('Connection problem: ' + err.type);
+        }
+    });
+
+    clearInterval(ffa.publicTimer);
+    ffa.publicTimer = setInterval(publicFfaTick, 1000);
+    showStatus('', '');
+    showScreen('ffa');
+    clearChat();
+    renderFFALobby('You opened a public room. Others join automatically.');
+}
+
+function publicNotice(text) {
+    renderFFALobby(text);
+    ffaBroadcast({ type: 'ffaNotice', text });
+}
+
+// Runs every second in the public room we're running: fills in bots, starts rounds
+function publicFfaTick() {
+    if (!ffa.active || !ffa.isHost || !ffa.public) {
+        clearInterval(ffa.publicTimer);
+        return;
+    }
+    if (match.phase !== 'idle') {
+        ffa.countdown = 0;
+        return;
+    }
+    const humans = ffa.players.filter(p => !p.isBot).length;
+    const bots = ffa.players.filter(p => p.isBot).length;
+    if (humans >= 2 && bots) {
+        ffa.players = ffa.players.filter(p => !p.isBot); // real birds are here, bots go home
+        ffaBroadcastRoster();
+    }
+    if (humans === 1) {
+        if (!ffa.aloneSince) ffa.aloneSince = Date.now();
+        if (!bots && Date.now() - ffa.aloneSince >= FFA_PUBLIC_BOT_WAIT) {
+            ffaPushBot('normal');
+        }
+    } else {
+        ffa.aloneSince = 0;
+    }
+
+    if (ffa.players.length < 2) {
+        ffa.countdown = 0;
+        const wait = Math.ceil((FFA_PUBLIC_BOT_WAIT - (Date.now() - ffa.aloneSince)) / 1000);
+        publicNotice(`Waiting for more birds... (a bot joins in ${Math.max(1, wait)}s)`);
+        return;
+    }
+    if (!ffa.countdown) ffa.countdown = FFA_PUBLIC_COUNTDOWN + 1;
+    ffa.countdown -= 1;
+    if (ffa.countdown <= 0) {
+        ffa.countdown = 0;
+        ffaStartRound();
+    } else {
+        publicNotice(`Next round in ${ffa.countdown}...`);
+    }
+}
+
 function drawFFA(now) {
     drawSky(now, ffa.isHost ? fx.party : ffa.party);
+    drawNests(false);
     ffa.players.filter(p => p.alive).forEach(p => {
         drawBird(p, p.name, p.id === ffa.myId, tagsOf(p.uid));
         if (p.frozen) {
@@ -3658,9 +4075,11 @@ function drawFFA(now) {
             ctx.strokeRect(p.x - 3, p.y - 3, PLAYER_SIZE + 6, PLAYER_SIZE + 6);
         }
     });
+    drawNests(true);
+    drawEggs();
 
     if (simTick % 15 === 0) {
-        ui.roomDisplay.textContent = `FFA ${ffa.code} · ${ffa.players.filter(p => p.alive).length} left`;
+        ui.roomDisplay.textContent = `${ffa.public ? `Public FFA ${ffa.slot}` : `FFA ${ffa.code}`} · ${ffa.players.filter(p => p.alive).length} left`;
     }
 
     let big = '';
@@ -3724,9 +4143,57 @@ function drawSky(now, party) {
 
 function draw(now) {
     drawSky(now, fx.party);
+    drawNests(false);
     drawBird(player1, nameOf('p1'), isHost, tagsOf(uidOf('p1')));
     drawBird(player2, nameOf('p2'), !isHost, tagsOf(uidOf('p2')));
+    drawNests(true);
+    drawEggs();
     drawBanner(now);
+}
+
+// Nests sit on the floor where birds start. While the round is starting the
+// front of the nest is drawn over the birds so they look like they're sitting in it.
+function drawNests(inFront) {
+    if (inFront && match.phase !== 'intro') return;
+    const img = nestImage;
+    if (!(img && img.complete && img.naturalWidth)) return;
+    const scale = img.naturalWidth / 32;
+    const h = NEST_WIDTH * NEST_SRC.h / NEST_SRC.w;
+    ctx.imageSmoothingEnabled = false;
+    for (const x of nests) {
+        const left = x + PLAYER_SIZE / 2 - NEST_WIDTH / 2;
+        if (inFront) {
+            // Only the bottom half, so the bird's head and body still show
+            ctx.drawImage(img, NEST_SRC.x * scale, (NEST_SRC.y + NEST_SRC.h / 2) * scale,
+                NEST_SRC.w * scale, (NEST_SRC.h / 2) * scale, left, FLOOR_Y - h / 2 + 4, NEST_WIDTH, h / 2);
+        } else {
+            ctx.drawImage(img, NEST_SRC.x * scale, NEST_SRC.y * scale, NEST_SRC.w * scale, NEST_SRC.h * scale,
+                left, FLOOR_Y - h + 4, NEST_WIDTH, h);
+        }
+    }
+}
+
+function drawEggs() {
+    const img = eggImage;
+    const ready = img && img.complete && img.naturalWidth;
+    const scale = ready ? img.naturalWidth / 32 : 1;
+    const w = EGG_SIZE * EGG_SRC.w / EGG_SRC.h;
+    for (const egg of eggs) {
+        ctx.save();
+        ctx.translate(egg.x + EGG_SIZE / 2, egg.y + EGG_SIZE / 2);
+        ctx.rotate(egg.dir * egg.traveled / 25); // tumbles as it flies
+        if (ready) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(img, EGG_SRC.x * scale, EGG_SRC.y * scale, EGG_SRC.w * scale, EGG_SRC.h * scale,
+                -w / 2, -EGG_SIZE / 2, w, EGG_SIZE);
+        } else {
+            ctx.fillStyle = '#fff6dc';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, w / 2, EGG_SIZE / 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
 }
 
 function drawClouds() {
@@ -3787,10 +4254,12 @@ function drawBird(player, name, isMe, tags = []) {
     } else {
         ctx.translate(x, y);
     }
-    // The art faces left (-x), so mirror it to face forward
+    // Turn the picture so it looks forward (see ART_FACING)
     ctx.save();
-    ctx.translate(PLAYER_SIZE, 0);
-    ctx.scale(-1, 1);
+    if (ART_FACING !== 1) {
+        ctx.translate(PLAYER_SIZE, 0);
+        ctx.scale(-1, 1);
+    }
     if (sprite && sprite.complete && sprite.naturalWidth) {
         ctx.imageSmoothingEnabled = !bird.pixelArt;
         ctx.drawImage(sprite, 0, 0, PLAYER_SIZE, PLAYER_SIZE);
@@ -3811,8 +4280,8 @@ function drawBird(player, name, isMe, tags = []) {
         ctx.stroke();
     }
 
-    // Attack swipe in front of the bird
-    if (attacking) {
+    // Attack swipe in front of the bird (egg throwers show their egg instead)
+    if (attacking && !throwsEggs(player)) {
         ctx.fillStyle = 'rgba(255, 60, 60, 0.85)';
         ctx.beginPath();
         ctx.moveTo(PLAYER_SIZE, PLAYER_SIZE * 0.15);

@@ -700,6 +700,9 @@ input[type="text"]:focus {
     .touch-controls { display: flex; }
     #mobile-controls { display: block; }
     .controls-hint { display: none; }
+}
+/* Phone held upright: leave room under the arena for the buttons */
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
     #game-screen { padding-bottom: 170px; }
 }
 
@@ -833,3 +836,57 @@ kbd {
     font-size: 0.78rem;
 }
 .chat-off .chat-log, .chat-off .chat-form input { display: none; }
+
+/* ===== Big arena: the fight fills most of the screen ===== */
+body.in-game {
+    padding: 6px;
+    align-items: center;
+}
+body.in-game #game-screen {
+    /* As wide as the screen allows while the 4:3 arena + HUD still fit in the height */
+    width: min(100%, calc((100vh - 96px) * 4 / 3));
+    width: min(100%, calc((100dvh - 96px) * 4 / 3));
+    gap: 6px;
+}
+body.in-game .hud { padding: 6px 12px; }
+body.in-game .canvas-wrap { max-width: none; }
+body.in-game .controls-hint { font-size: 0.72rem; }
+@media (hover: none) and (pointer: coarse) {
+    body.in-game #game-screen {
+        width: min(100%, calc((100vh - 70px) * 4 / 3));
+        width: min(100%, calc((100dvh - 70px) * 4 / 3));
+    }
+}
+@media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+    body.in-game { align-items: flex-start; padding-top: 10px; }
+    body.in-game #game-screen { width: 100%; }
+}
+
+/* ===== Admin button in the corner (staff on phones/tablets) ===== */
+.admin-fab {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 60;
+    padding: 10px 14px;
+    border: 2px solid #ff5a5f;
+    border-radius: 999px;
+    background: var(--panel);
+    color: #ff5a5f;
+    font-family: var(--pixel);
+    font-size: 0.55rem;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    -webkit-tap-highlight-color: transparent;
+}
+.admin-fab.on {
+    background: #ff5a5f;
+    color: #fff;
+}
+/* In a fight the HUD is up top, so sit above the movement buttons instead */
+body.in-game .admin-fab {
+    top: auto;
+    bottom: 210px;
+    left: 12px;
+    padding: 8px 10px;
+}
