@@ -65,8 +65,11 @@
     "matchProofs": {
       "$uid": {
         ".read": "auth != null",
-        ".write": "(auth != null && auth.uid === $uid && !root.child('banned').child(auth.uid).exists()) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists())",
-        ".validate": "newData.isString() && newData.val().length <= 64"
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && !newData.exists()",
+        "$challenge": {
+          ".write": "auth != null && auth.uid === $uid && !root.child('banned').child(auth.uid).exists()",
+          ".validate": "$challenge.matches(/^[0-9a-f]{32}$/) && newData.val() === true"
+        }
       }
     },
     "banned": {
@@ -88,6 +91,36 @@
       "$uid": {
         ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com'))",
         ".validate": "newData.val() === 'Tester'"
+      }
+    },
+    "events": {
+      ".read": true,
+      "adminAbuse": {
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com'))",
+        ".validate": "newData.hasChildren(['startsAt', 'endsAt', 'effects']) && newData.child('startsAt').isNumber() && newData.child('endsAt').isNumber() && newData.child('endsAt').val() > newData.child('startsAt').val() && newData.child('endsAt').val() - newData.child('startsAt').val() <= 14400000",
+        "startsAt": { ".validate": true },
+        "endsAt": { ".validate": true },
+        "message": { ".validate": "newData.isString() && newData.val().length <= 80" },
+        "by": { ".validate": "newData.val() === 'Owner' || newData.val() === 'CoOwner' || newData.val() === ''" },
+        "effects": {
+          "lowGravity": { ".validate": "newData.val() === true" },
+          "superSpeed": { ".validate": "newData.val() === true" },
+          "doubleDamage": { ".validate": "newData.val() === true" },
+          "fastAttacks": { ".validate": "newData.val() === true" },
+          "partyMode": { ".validate": "newData.val() === true" },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+    "ffaRooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'jrfdude14@gmail.com' || auth.token.email === 'gabrielkovash7@gmail.com')) && ((!data.exists() && newData.child('host').val() === auth.uid) || (data.child('host').val() === auth.uid && !newData.exists()) || !newData.exists())",
+        ".validate": "$code.matches(/^[A-HJ-NP-Z2-9]{4}$/) && newData.hasChildren(['host', 'createdAt'])",
+        "host": { ".validate": "newData.isString()" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
       }
     }
   }

@@ -18,6 +18,8 @@
     </button>
 
     <!-- Profile: picture, name and @name (opens when you press your name in the corner) -->
+    <div id="event-banner" class="event-banner" role="status" aria-live="polite" hidden></div>
+
     <section id="name-screen" class="screen panel" hidden>
         <h1 class="panel-title">Your Profile</h1>
 
@@ -107,6 +109,15 @@
                     <button id="bot-match-btn" class="btn">Play Bot</button>
                 </div>
             </div>
+            <div class="option-card ffa-card">
+                <h2>Free For All</h2>
+                <div class="join-row">
+                    <input type="text" id="ffa-code" placeholder="CODE" maxlength="4" autocapitalize="characters" spellcheck="false" aria-label="FFA room code">
+                    <button id="ffa-join-btn" class="btn">Join</button>
+                </div>
+                <button id="ffa-host-btn" class="btn btn-primary" hidden>Host FFA</button>
+                <p class="card-note">Up to 8 birds. Only the Owner and CoOwner can host.</p>
+            </div>
         </div>
 
         <div id="your-room-code" class="room-code" hidden></div>
@@ -133,6 +144,28 @@
     </section>
 
     <!-- 3. Fight -->
+    <section id="ffa-screen" class="screen panel" hidden>
+        <h1>Free For All</h1>
+        <p id="ffa-code-display" class="room-code"></p>
+        <p id="ffa-status" class="status info"></p>
+        <h3>Birds in the room</h3>
+        <ul id="ffa-players" class="friend-list"></ul>
+        <div id="ffa-host-controls" class="ffa-host-controls" hidden>
+            <div class="join-row">
+                <select id="ffa-bot-level" aria-label="Bot difficulty">
+                    <option value="easy">Easy</option>
+                    <option value="normal" selected>Normal</option>
+                    <option value="hard">Hard</option>
+                </select>
+                <button id="ffa-add-bot-btn" class="btn" type="button">Add Bot</button>
+                <button id="ffa-clear-bots-btn" class="btn btn-ghost" type="button">Remove Bots</button>
+            </div>
+            <button id="ffa-start-btn" class="btn btn-primary" type="button">Start Round</button>
+            <p class="card-note">Press <kbd>\</kbd> during a round for admin powers (kill, teleport, freeze...).</p>
+        </div>
+        <button id="ffa-leave-btn" class="btn btn-ghost" type="button">Leave Room</button>
+    </section>
+
     <section id="game-screen" class="screen" hidden>
         <header class="hud">
             <div class="hud-player">
@@ -143,6 +176,7 @@
             <div class="hud-center">
                 <span id="hud-round">Round 1</span>
                 <span id="room-display" class="hud-room"></span>
+                <span id="hud-fx" class="hud-fx"></span>
             </div>
             <div class="hud-player hud-right">
                 <span id="hud-p2-pips" class="pips"></span>
@@ -154,6 +188,14 @@
 
         <div class="canvas-wrap">
             <canvas id="gameCanvas"></canvas>
+
+            <div id="chat" class="chat" hidden>
+                <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+                <form id="chat-form" class="chat-form" autocomplete="off">
+                    <input type="text" id="chat-input" maxlength="100" placeholder="Press T to chat" spellcheck="true" aria-label="Chat message">
+                    <button id="chat-toggle" class="btn btn-small btn-ghost" type="button">Chat: On</button>
+                </form>
+            </div>
 
             <div id="match-over" class="overlay" hidden>
                 <div class="overlay-card">
@@ -203,6 +245,52 @@
                 <input type="checkbox" id="admin-tag-toggle">
                 <span>Show my <b id="admin-tag-name">Owner</b> tag on my name</span>
             </label>
+
+            <div id="room-powers" class="admin-box" hidden>
+                <h3 id="room-powers-title">Room powers</h3>
+                <div id="room-powers-all" class="power-buttons">
+                    <button class="btn btn-small" type="button" data-power-all="*:kill">Kill everyone</button>
+                    <button class="btn btn-small" type="button" data-power-all="*:teleport">Teleport all to me</button>
+                    <button class="btn btn-small" type="button" data-power-all="*:freeze">Freeze/unfreeze all</button>
+                    <button class="btn btn-small" type="button" data-power-all="*:launch">Launch all</button>
+                    <button class="btn btn-small" type="button" data-power-all="*:random">Scatter all</button>
+                    <button class="btn btn-small" type="button" data-power-all="*bots:kill">Kill bots</button>
+                </div>
+                <div class="power-buttons">
+                    <button class="btn btn-small" type="button" data-power-all="me:heal">Heal me</button>
+                    <button class="btn btn-small" type="button" data-power-all="me:launch">Launch me</button>
+                    <button class="btn btn-small" type="button" data-power-all="me:random">Teleport me somewhere</button>
+                </div>
+                <ul id="room-powers-list" class="admin-list"></ul>
+            </div>
+
+            <div class="admin-box">
+                <h3>Admin Abuse event</h3>
+                <p id="abuse-current" class="admin-stats">No event scheduled.</p>
+                <div class="abuse-effects">
+                    <label><input type="checkbox" data-effect="lowGravity" checked> Low Gravity</label>
+                    <label><input type="checkbox" data-effect="superSpeed"> Super Speed</label>
+                    <label><input type="checkbox" data-effect="doubleDamage"> Double Damage</label>
+                    <label><input type="checkbox" data-effect="fastAttacks"> Fast Attacks</label>
+                    <label><input type="checkbox" data-effect="partyMode" checked> Party Mode</label>
+                </div>
+                <div class="join-row">
+                    <input type="datetime-local" id="abuse-start" aria-label="Start time">
+                    <select id="abuse-length" aria-label="How long">
+                        <option value="15">15 min</option>
+                        <option value="30" selected>30 min</option>
+                        <option value="60">1 hour</option>
+                        <option value="120">2 hours</option>
+                        <option value="240">4 hours</option>
+                    </select>
+                </div>
+                <input type="text" id="abuse-message" class="abuse-message" maxlength="80" placeholder="Message for everyone (optional)">
+                <div class="power-buttons">
+                    <button id="abuse-schedule-btn" class="btn btn-small btn-primary" type="button">Schedule</button>
+                    <button id="abuse-now-btn" class="btn btn-small" type="button">Start now</button>
+                    <button id="abuse-cancel-btn" class="btn btn-small btn-danger" type="button">Cancel event</button>
+                </div>
+            </div>
 
             <form id="admin-find-form" class="join-row">
                 <input type="text" id="admin-find-input" placeholder="CODE OR @NAME" maxlength="40" autocomplete="off" spellcheck="false" required>

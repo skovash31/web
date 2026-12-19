@@ -2,6 +2,7 @@
 
 import {
     get,
+    onDisconnect,
     onValue,
     off,
     auth,
@@ -64,7 +65,6 @@ const COOLDOWN_TICKS = Math.round(ATTACK_COOLDOWN / STEP_MS);
 const STRIKE_LIMIT = 8;
 const STRIKE_DECAY_TICKS = 240;     // forgive one strike every 4 seconds
 const HISTORY_TICKS = 60;           // remember our last second of positions (lag allowance)
-const MAX_JUMP_RISE = (JUMP_FORCE * JUMP_FORCE) / (2 * GRAVITY) + 20;
 const HIT_REPLY_TIMEOUT = 3000;     // a hit must be answered within this many ms
 const ROUND_END_TIMEOUT = 3000;     // host must call a K.O. within this many ms
 
@@ -92,6 +92,18 @@ const TAG_COLORS = { Owner: '#ffb400', CoOwner: '#7fb2ff', Tester: '#5ee08a' };
 const TESTER_USERNAME = 'tester'; // this @name always gets a Tester tag (can't be turned off)
 
 // Practice bots. Higher levels think faster, attack and block more, wander less.
+// Admin Abuse events: fun effects that admins schedule for everyone.
+// Matches that START during an event get its effects for the whole match.
+const EFFECTS = {
+    lowGravity:   { label: 'Low Gravity',   gravity: 0.5 },
+    superSpeed:   { label: 'Super Speed',   speed: 1.6 },
+    doubleDamage: { label: 'Double Damage', damage: 2 },
+    fastAttacks:  { label: 'Fast Attacks',  cooldown: 0.5 },
+    partyMode:    { label: 'Party Mode',    party: true }
+};
+const NO_FX = Object.freeze({ gravity: 1, speed: 1, damage: 1, cooldown: 1, party: false });
+const EVENT_LENGTHS = [15, 30, 60, 120, 240]; // minutes
+
 const BOT_LEVELS = {
     easy:   { label: 'Easy',   thinkTicks: 30, attackChance: 0.03, blockChance: 0.10, wander: 0.35, jumpChance: 0.10 },
     normal: { label: 'Normal', thinkTicks: 16, attackChance: 0.08, blockChance: 0.30, wander: 0.15, jumpChance: 0.10 },
@@ -177,6 +189,8 @@ let adminRefs = [];
 let staffTags = {};       // uid -> 'Owner' / 'CoOwner' for staff who turned their tag on
 let fixedTags = {};       // uid -> 'Tester' (set by admins, the player can't turn it off)
 let botMatch = false;     // playing a practice bot instead of a person
+let fx = { ...NO_FX };    // effects for the current match
+let abuseEvent = null;    // the scheduled Admin Abuse event, if any
 const botState = { level: 'normal', nextThink: 0, plan: { dir: 0, jump: false, drop: false }, blockUntil: 0, lastSwingSeen: 0 };
 let opponentUid = null;   // set once the opponent proved their account
 
@@ -278,7 +292,9 @@ function init() {
         'random-match-btn', 'create-room-btn', 'join-code-btn',
         'admin-panel', 'admin-stats', 'admin-find-form', 'admin-find-input', 'admin-status',
         'admin-found', 'admin-banned', 'admin-players', 'user-badge-tag', 'admin-tag-toggle', 'admin-tag-name',
-        'bot-level'
+        'bot-level', 'event-banner', 'hud-fx', 'abuse-current', 'abuse-start', 'abuse-length', 'abuse-message',
+        'ffa-screen', 'ffa-code', 'ffa-host-btn', 'ffa-code-display', 'ffa-status', 'ffa-players',
+        'ffa-host-controls', 'ffa-bot-level', 'ffa-start-btn'
     ].forEach(id => {
         ui[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
     });
@@ -294,6 +310,10 @@ function init() {
     setupProfile();
     setupFriends();
     setupAdminPanel();
+    setupAbuseAdmin();
+    setupEvents();
+    setupFFA();
+    setupChat();
     onAuthStateChanged(auth, handleAuthState);
 
     document.getElementById('random-match-btn').addEventListener('click', randomMatch);
@@ -320,17 +340,21 @@ function loadImage(path) {
 }
 
 function showScreen(name) {
+    ui.ffaScreen.hidden = name !== 'ffa';
     ui.profileScreen.hidden = name !== 'profile';
     ui.nameScreen.hidden = name !== 'name';
     ui.menuScreen.hidden = name !== 'menu';
     ui.gameScreen.hidden = name !== 'game';
     ui.userBadge.hidden = name === 'game';
+    renderEventBanner();
+    setTimeout(updateChatVisibility, 0); // after the match state settles
 }
 
 function currentScreen() {
     if (!ui.gameScreen.hidden) return 'game';
     if (!ui.menuScreen.hidden) return 'menu';
     if (!ui.nameScreen.hidden) return 'name';
+    if (!ui.ffaScreen.hidden) return 'ffa';
     return 'profile';
 }
 
@@ -1237,6 +1261,7 @@ function joinRandomRoom(slot) {
 }
 
 function updateModeNote(user) {
+    ui.ffaHostBtn.hidden = !staffRole(user);
     const blocked = !!user && isBanned;
     [ui.randomMatchBtn, ui.createRoomBtn, ui.joinCodeBtn].forEach(b => { b.disabled = blocked; });
     if (blocked) {
@@ -1303,6 +1328,7 @@ function listenForStaffTags(user) {
         if (signedInUser !== user) return;
         fixedTags = snapshot.val() || {};
         refresh();
+        if (ui.adminPanel && !ui.adminPanel.hidden) openAdminPanel(); // redraw buttons
     }, (error) => console.error('Could not load tester tags:', error));
 }
 
@@ -1327,6 +1353,12 @@ function setupAdminPanel() {
         else closeAdminPanel();
     });
     document.getElementById('admin-close-btn').addEventListener('click', closeAdminPanel);
+    document.querySelectorAll('[data-power-all]').forEach(button => {
+        button.addEventListener('click', () => {
+            const [who, action] = button.dataset.powerAll.split(':');
+            roomPower(who, action);
+        });
+    });
     ui.adminFindForm.addEventListener('submit', adminFindPlayer);
 
     // Turn your own Owner / CoOwner tag on or off
@@ -1347,6 +1379,7 @@ function setupAdminPanel() {
 function openAdminPanel() {
     if (!isAdmin()) return;
     ui.adminPanel.hidden = false;
+    renderRoomPowers();
     ui.adminTagName.textContent = staffRole();
     ui.adminTagToggle.checked = !!staffTags[signedInUser.uid];
     ensureTesterTag();
@@ -1430,6 +1463,20 @@ function makeAdminRow(uid, user, banned) {
                 showAdminMessage(`Could not change the ban: ${error.message}`, 'error');
             }
         }));
+
+        // Give or take the Tester tag (the @tester account always keeps it)
+        const isTester = fixedTags[uid] === 'Tester';
+        const isTesterAccount = user && user.profile && user.profile.username === TESTER_USERNAME;
+        if (!(isTester && isTesterAccount)) {
+            row.appendChild(makeFriendAction(isTester ? 'Take Tester' : 'Give Tester', async () => {
+                try {
+                    await set(ref(database, `fixedTags/${uid}`), isTester ? null : 'Tester');
+                    showAdminMessage(`${adminLabel(user)} ${isTester ? 'is no longer a Tester' : 'is now a Tester'}.`, 'success');
+                } catch (error) {
+                    showAdminMessage(`Could not change the Tester tag: ${error.message}`, 'error');
+                }
+            }));
+        }
 
         const removeBtn = makeFriendAction('Remove', () => adminRemoveAccount(uid, user));
         removeBtn.classList.add('btn-danger-text');
@@ -1625,12 +1672,18 @@ function checkOpponentAccount(hello) {
     }, PROOF_TIMEOUT);
 }
 
-async function proveMyAccount(challenge) {
+function randomChallenge() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function proveMyAccount(challenge, conn = connection) {
     if (!signedInUser || typeof challenge !== 'string' || !/^[0-9a-f]{32}$/.test(challenge)) return;
-    const conn = connection;
     try {
-        await set(ref(database, `matchProofs/${signedInUser.uid}`), challenge);
-        if (connection === conn) send({ type: 'proved' });
+        const proofRef = ref(database, `matchProofs/${signedInUser.uid}/${challenge}`);
+        await set(proofRef, true);
+        if (conn && conn.open) conn.send({ type: 'proved' });
+        setTimeout(() => remove(proofRef).catch(() => {}), 60000); // tidy up
     } catch (error) {
         console.error('Could not prove account:', error);
         showStatus('Could not confirm your account. Publish the Firebase database rules, then try again.', 'error');
@@ -1641,9 +1694,9 @@ async function confirmOpponentAccount() {
     if (!peerInfo.challenge || peerInfo.verified) return;
     const conn = connection;
     try {
-        const proof = (await get(ref(database, `matchProofs/${peerInfo.uid}`))).val();
+        const proof = (await get(ref(database, `matchProofs/${peerInfo.uid}/${peerInfo.challenge}`))).val();
         if (connection !== conn) return;
-        if (proof !== peerInfo.challenge) {
+        if (proof !== true) {
             refuseOpponent("Couldn't confirm the other player's account.");
             return;
         }
@@ -1770,6 +1823,9 @@ function handleNetworkData(data) {
         case 'cheatKick':
             endMatchEarly('kicked');
             break;
+        case 'chat':
+            if (match.phase !== 'idle' && !botMatch) receiveChat(opponentName, data.text, 'opponent');
+            break;
     }
 }
 
@@ -1778,6 +1834,7 @@ function handleNetworkData(data) {
    ===================================================================== */
 
 function startMatch() {
+    clearChat();
     // Matched with a random player: free the public slot so others can use it.
     // disconnect() keeps the connection we already have.
     if (randomMatchActive && isHost && peer) peer.disconnect();
@@ -1793,6 +1850,7 @@ function startMatch() {
 
     matchNo++;
     simTick = 0;
+    fx = currentEventFx();
     stepAccumulator = 0;
     lastFrameTime = performance.now();
     guard.strikes = 0;
@@ -1934,6 +1992,7 @@ function findNewOpponent() {
 }
 
 function leaveGame() {
+    if (ffa.active) return leaveFFA();
     stopMatch();
     randomMatchActive = false;
     closeNetwork();
@@ -1943,6 +2002,7 @@ function leaveGame() {
 
 function stopMatch() {
     botMatch = false;
+    setTimeout(() => { updateChatVisibility(); renderRoomPowers(); }, 0);
     match.phase = 'idle';
     match.endReason = null;
     ui.matchOver.hidden = true;
@@ -1968,6 +2028,7 @@ function updateHud() {
     ui.hudP1Name.classList.toggle('me', isHost);
     ui.hudP2Name.classList.toggle('me', !isHost);
     ui.hudRound.textContent = `Round ${match.round}`;
+    ui.hudFx.textContent = fxLabel(fx);
     renderPips(ui.hudP1Pips, match.score.p1);
     renderPips(ui.hudP2Pips, match.score.p2);
 }
@@ -2001,20 +2062,20 @@ function setupControls() {
         }
 
         if (match.phase === 'idle') return;
-        if (moveKeys[key]) me().keys[key] = true;
-        if (key === 'j' && !e.repeat) tryAttack(me());
-        if (key === 'k') me().blocking = true;
+        if (moveKeys[key]) controlled().keys[key] = true;
+        if (key === 'j' && !e.repeat) tryAttack(controlled());
+        if (key === 'k') controlled().blocking = true;
     });
 
     window.addEventListener('keyup', (e) => {
         const key = e.key.toLowerCase();
-        if (moveKeys[key]) me().keys[key] = false;
-        if (key === 'k') me().blocking = false;
+        if (moveKeys[key]) controlled().keys[key] = false;
+        if (key === 'k') controlled().blocking = false;
     });
 
     // Don't get stuck walking if the window loses focus
     window.addEventListener('blur', () => {
-        const p = me();
+        const p = controlled();
         Object.keys(p.keys).forEach(k => { p.keys[k] = false; });
         p.blocking = false;
     });
@@ -2025,12 +2086,12 @@ function setupMouseCombat() {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     canvas.addEventListener('mousedown', (e) => {
-        if (e.button === 0) tryAttack(me());
-        else if (e.button === 2) me().blocking = true;
+        if (e.button === 0) tryAttack(controlled());
+        else if (e.button === 2) controlled().blocking = true;
     });
 
     window.addEventListener('mouseup', (e) => {
-        if (e.button === 2) me().blocking = false;
+        if (e.button === 2) controlled().blocking = false;
     });
 }
 
@@ -2049,13 +2110,13 @@ function setupTouchControls() {
 
     document.querySelectorAll('.control-btn[data-key]').forEach(button => {
         const key = button.dataset.key;
-        bindHold(button, () => { me().keys[key] = true; }, () => { me().keys[key] = false; });
+        bindHold(button, () => { controlled().keys[key] = true; }, () => { controlled().keys[key] = false; });
     });
 
-    bindHold(document.getElementById('attack-btn'), () => tryAttack(me()), () => {});
+    bindHold(document.getElementById('attack-btn'), () => tryAttack(controlled()), () => {});
     bindHold(document.getElementById('block-btn'),
-        () => { me().blocking = true; },
-        () => { me().blocking = false; });
+        () => { controlled().blocking = true; },
+        () => { controlled().blocking = false; });
 }
 
 /* =====================================================================
@@ -2070,7 +2131,7 @@ function tryAttack(player) {
     player.swing += 1;
     player.swingTick = simTick;
     player.attackEndTick = simTick + ATTACK_TICKS;
-    player.attackReadyTick = simTick + COOLDOWN_TICKS;
+    player.attackReadyTick = simTick + Math.round(COOLDOWN_TICKS * fx.cooldown);
     player.hasHitThisSwing = false;
 }
 
@@ -2088,7 +2149,7 @@ function updatePlayer(player, opponent, frozen) {
 
     // --- Walking ---
     const dir = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
-    player.vx = dir * MOVE_SPEED;
+    player.vx = dir * MOVE_SPEED * fx.speed;
     // Walking right shows the image normally, walking left flips it
     if (dir !== 0) player.facing = dir;
 
@@ -2108,7 +2169,7 @@ function updatePlayer(player, opponent, frozen) {
     }
 
     // --- Gravity: always pulling down, only ground stops it ---
-    player.vy = Math.min(player.vy + GRAVITY, MAX_FALL_SPEED);
+    player.vy = Math.min(player.vy + GRAVITY * fx.gravity, MAX_FALL_SPEED);
     const prevY = player.y;
     const prevBottom = prevY + PLAYER_SIZE;
     player.y += player.vy;
@@ -2174,8 +2235,7 @@ function checkAttackHit(attacker, target) {
         attacker.hasHitThisSwing = true;
         if (botMatch) {
             // Offline practice: no one to check with, apply the hit right here
-            const damage = target.blocking ? Math.round(ATTACK_DAMAGE * BLOCK_DAMAGE_MULTIPLIER) : ATTACK_DAMAGE;
-            target.health = Math.max(0, target.health - damage);
+            target.health = Math.max(0, target.health - hitDamage(target.blocking));
             return;
         }
         // Send where we are first so the other game can check the hit was possible.
@@ -2273,7 +2333,8 @@ function acceptOpponentState(d) {
     // Moving faster than walking/jumping/falling allows (with room for bumping into us)
     const dx = Math.abs(d.x - last.x);
     const dy = d.y - last.y;
-    if (dx > MOVE_SPEED * steps + PLAYER_SIZE + 2 ||
+    const loose = looseFx();
+    if (dx > MOVE_SPEED * loose.speed * steps + PLAYER_SIZE + 2 ||
         -dy > JUMP_FORCE * steps + 4 ||
         dy > MAX_FALL_SPEED * steps + PLAYER_SIZE + 2) {
         addStrikes(3, 'moved too far too fast');
@@ -2284,7 +2345,7 @@ function acceptOpponentState(d) {
     let rise = guard.rise;
     if (isNearGround(d.x, d.y)) rise = 0;
     else if (dy < 0) rise -= dy;
-    if (rise > MAX_JUMP_RISE) {
+    if (rise > maxJumpRise(loose.gravity)) {
         addStrikes(3, 'flew higher than a jump can go');
         return false;
     }
@@ -2294,7 +2355,7 @@ function acceptOpponentState(d) {
     if (d.swing !== guard.swing) {
         const startedInGap = d.swingTick <= d.tick && (last.tick === null || d.swingTick >= last.tick - 1);
         if (d.swing !== guard.swing + 1 || !startedInGap ||
-            d.swingTick - guard.swingTick < COOLDOWN_TICKS - 1) {
+            d.swingTick - guard.swingTick < Math.round(COOLDOWN_TICKS * loose.cooldown) - 1) {
             addStrikes(3, 'attacked faster than the cooldown allows');
             return false;
         }
@@ -2348,7 +2409,7 @@ function handleIncomingHit(d) {
     }
 
     guard.hitSwings.add(d.swing);
-    const damage = mine.blocking ? Math.round(ATTACK_DAMAGE * BLOCK_DAMAGE_MULTIPLIER) : ATTACK_DAMAGE;
+    const damage = hitDamage(mine.blocking);
     mine.health = Math.max(0, mine.health - damage);
     reply(damage, 'ok');
 }
@@ -2359,15 +2420,18 @@ function handleHitResult(d) {
     if (!guard.pendingHits.has(d.swing)) return;
     guard.pendingHits.delete(d.swing);
 
-    const blockedDamage = Math.round(ATTACK_DAMAGE * BLOCK_DAMAGE_MULTIPLIER);
+    // Damage they could legitimately take (events can double it)
+    const multipliers = looseFx().damages;
+    const fullDamage = multipliers.map(m => Math.round(ATTACK_DAMAGE * m));
+    const blockedDamage = multipliers.map(m => Math.round(ATTACK_DAMAGE * m * BLOCK_DAMAGE_MULTIPLIER));
     if (d.damage === 0) {
         if (match.phase === 'fight') addStrikes(d.reason === 'notFighting' ? 1 : 2, 'refused a hit');
         return;
     }
-    if (d.damage === blockedDamage) {
+    if (blockedDamage.includes(d.damage) && !fullDamage.includes(d.damage)) {
         // They say they blocked: we must have seen their shield recently
         if (performance.now() - guard.oppBlockedAt > 600) addStrikes(2, 'claimed a block without blocking');
-    } else if (d.damage !== ATTACK_DAMAGE) {
+    } else if (!fullDamage.includes(d.damage)) {
         addStrikes(4, 'took the wrong amount of damage');
         return;
     }
@@ -2421,13 +2485,15 @@ function gameLoop() {
 
     let steps = 0;
     while (stepAccumulator >= STEP_MS && steps < MAX_STEPS_PER_FRAME) {
-        step(now);
+        if (ffa.active) ffaStep(now);
+        else step(now);
         stepAccumulator -= STEP_MS;
         steps++;
     }
     if (steps === MAX_STEPS_PER_FRAME) stepAccumulator = 0; // tab was asleep: don't fast-forward
 
-    draw(now);
+    if (ffa.active) drawFFA(now);
+    else draw(now);
     requestAnimationFrame(gameLoop);
 }
 
@@ -2462,6 +2528,194 @@ function step(now) {
 }
 
 /* =====================================================================
+   Admin Abuse events
+   ===================================================================== */
+
+function hitDamage(blocking) {
+    return Math.round(ATTACK_DAMAGE * fx.damage * (blocking ? BLOCK_DAMAGE_MULTIPLIER : 1));
+}
+
+function maxJumpRise(gravityScale) {
+    return (JUMP_FORCE * JUMP_FORCE) / (2 * GRAVITY * gravityScale) + 20;
+}
+
+function fxFrom(effects) {
+    const result = { ...NO_FX };
+    Object.keys(effects || {}).forEach(key => {
+        const effect = EFFECTS[key];
+        if (!effects[key] || !effect) return;
+        if (effect.gravity) result.gravity *= effect.gravity;
+        if (effect.speed) result.speed *= effect.speed;
+        if (effect.damage) result.damage *= effect.damage;
+        if (effect.cooldown) result.cooldown *= effect.cooldown;
+        if (effect.party) result.party = true;
+    });
+    return result;
+}
+
+function fxLabel(f) {
+    const names = [];
+    if (f.gravity !== 1) names.push(EFFECTS.lowGravity.label);
+    if (f.speed !== 1) names.push(EFFECTS.superSpeed.label);
+    if (f.damage !== 1) names.push(EFFECTS.doubleDamage.label);
+    if (f.cooldown !== 1) names.push(EFFECTS.fastAttacks.label);
+    if (f.party) names.push(EFFECTS.partyMode.label);
+    return names.length ? `Admin Abuse: ${names.join(', ')}` : '';
+}
+
+function eventLive(now = Date.now(), earlyMs = 0, lateMs = 0) {
+    return !!abuseEvent && now >= abuseEvent.startsAt - earlyMs && now < abuseEvent.endsAt + lateMs;
+}
+
+function currentEventFx() {
+    return eventLive() ? fxFrom(abuseEvent.effects) : { ...NO_FX };
+}
+
+// What an opponent could legitimately be playing with right now. Their match may have
+// started a bit before or after ours (or before the event ended), so allow for that.
+function looseFx() {
+    const e = eventLive(Date.now(), 2 * 60000, 20 * 60000) ? fxFrom(abuseEvent.effects) : NO_FX;
+    return {
+        speed: Math.max(fx.speed, e.speed),
+        gravity: Math.min(fx.gravity, e.gravity),
+        cooldown: Math.min(fx.cooldown, e.cooldown),
+        damages: [...new Set([1, fx.damage, e.damage])]
+    };
+}
+
+// Events come from the database; double-check their shape anyway
+function parseEvent(value) {
+    if (!value || typeof value !== 'object') return null;
+    const { startsAt, endsAt, effects } = value;
+    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || endsAt <= startsAt) return null;
+    const cleanEffects = {};
+    Object.keys(effects || {}).forEach(key => { if (EFFECTS[key] && effects[key] === true) cleanEffects[key] = true; });
+    if (!Object.keys(cleanEffects).length) return null;
+    return {
+        startsAt, endsAt, effects: cleanEffects,
+        message: typeof value.message === 'string' ? value.message.slice(0, 80) : '',
+        by: value.by === 'Owner' || value.by === 'CoOwner' ? value.by : ''
+    };
+}
+
+function formatCountdown(ms) {
+    const total = Math.max(0, Math.round(ms / 1000));
+    const d = Math.floor(total / 86400);
+    const h = Math.floor((total % 86400) / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const sec = total % 60;
+    if (d) return `${d}d ${h}h`;
+    if (h) return `${h}h ${m}m`;
+    return `${m}m ${String(sec).padStart(2, '0')}s`;
+}
+
+function effectNames(effects) {
+    return Object.keys(effects).map(key => EFFECTS[key].label).join(', ');
+}
+
+function setupEvents() {
+    // Everyone (even guests) can see the event
+    onValue(ref(database, 'events/adminAbuse'), (snapshot) => {
+        abuseEvent = parseEvent(snapshot.val());
+        renderEventBanner();
+        renderAbuseAdmin();
+    }, (error) => console.error('Could not load events:', error));
+    setInterval(renderEventBanner, 1000);
+}
+
+function renderEventBanner() {
+    const banner = ui.eventBanner;
+    if (!banner) return;
+    const now = Date.now();
+    if (!abuseEvent || now >= abuseEvent.endsAt || currentScreen() === 'game') {
+        banner.hidden = true;
+        return;
+    }
+    const live = now >= abuseEvent.startsAt;
+    const title = document.createElement('strong');
+    title.textContent = live
+        ? `ADMIN ABUSE LIVE · ends in ${formatCountdown(abuseEvent.endsAt - now)}`
+        : `Admin Abuse in ${formatCountdown(abuseEvent.startsAt - now)}`;
+    const details = document.createElement('span');
+    details.textContent = effectNames(abuseEvent.effects) +
+        (live ? ' · start a match now to get them!' : '');
+    const parts = [title, details];
+    if (abuseEvent.message) {
+        const message = document.createElement('em');
+        message.textContent = `"${abuseEvent.message}"${abuseEvent.by ? ` - ${abuseEvent.by}` : ''}`;
+        parts.push(message);
+    }
+    banner.replaceChildren(...parts);
+    banner.dataset.live = live ? 'yes' : 'no';
+    banner.hidden = false;
+}
+
+function toLocalInputValue(ms) {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function setupAbuseAdmin() {
+    ui.abuseStart.value = toLocalInputValue(Date.now() + 10 * 60000);
+    document.getElementById('abuse-schedule-btn').addEventListener('click', () => scheduleAbuse(false));
+    document.getElementById('abuse-now-btn').addEventListener('click', () => scheduleAbuse(true));
+    document.getElementById('abuse-cancel-btn').addEventListener('click', async () => {
+        if (!isAdmin() || !abuseEvent) return;
+        if (!confirm('Cancel the Admin Abuse event?')) return;
+        try {
+            await set(ref(database, 'events/adminAbuse'), null);
+            showAdminMessage('Event cancelled.', 'success');
+        } catch (error) {
+            showAdminMessage(`Could not cancel: ${error.message}`, 'error');
+        }
+    });
+}
+
+async function scheduleAbuse(startNow) {
+    if (!isAdmin()) return;
+    const effects = {};
+    document.querySelectorAll('[data-effect]').forEach(box => { if (box.checked) effects[box.dataset.effect] = true; });
+    if (!Object.keys(effects).length) return showAdminMessage('Pick at least one effect.', 'error');
+
+    const now = Date.now();
+    const startsAt = startNow ? now : new Date(ui.abuseStart.value).getTime();
+    if (!Number.isFinite(startsAt)) return showAdminMessage('Pick a start time.', 'error');
+    if (!startNow && startsAt < now - 60000) return showAdminMessage('That time has already passed.', 'error');
+    if (startsAt > now + 30 * 86400000) return showAdminMessage('Pick a time within the next 30 days.', 'error');
+    const minutes = Number(ui.abuseLength.value);
+    if (!EVENT_LENGTHS.includes(minutes)) return showAdminMessage('Pick a length.', 'error');
+
+    const event = {
+        startsAt,
+        endsAt: startsAt + minutes * 60000,
+        effects,
+        message: ui.abuseMessage.value.replace(/\s+/g, ' ').trim().slice(0, 80),
+        by: staffRole()
+    };
+    if (abuseEvent && now < abuseEvent.endsAt && !confirm('This replaces the event that is already scheduled. Continue?')) return;
+    try {
+        await set(ref(database, 'events/adminAbuse'), event);
+        showAdminMessage(startNow ? 'Admin Abuse started!' : 'Admin Abuse scheduled!', 'success');
+    } catch (error) {
+        showAdminMessage(`Could not schedule: ${error.message}. Publish the database rules.`, 'error');
+    }
+}
+
+function renderAbuseAdmin() {
+    if (!ui.abuseCurrent) return;
+    const now = Date.now();
+    if (!abuseEvent || now >= abuseEvent.endsAt) {
+        ui.abuseCurrent.textContent = 'No event scheduled.';
+        return;
+    }
+    const when = now >= abuseEvent.startsAt
+        ? `LIVE until ${new Date(abuseEvent.endsAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+        : `${new Date(abuseEvent.startsAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} for ${Math.round((abuseEvent.endsAt - abuseEvent.startsAt) / 60000)} min`;
+    ui.abuseCurrent.textContent = `${effectNames(abuseEvent.effects)} · ${when}`;
+}
+
+/* =====================================================================
    Practice bots
    ===================================================================== */
 
@@ -2488,16 +2742,16 @@ function startBotMatch() {
 }
 
 // The bot "presses keys" like a player would
-function botThink(bot, target) {
-    const level = BOT_LEVELS[botState.level];
-    const plan = botState.plan;
+function botThink(bot, target, ai = botState) {
+    const level = BOT_LEVELS[ai.level];
+    const plan = ai.plan;
     const dx = target.x - bot.x;
     const dy = target.y - bot.y;
     const dist = Math.hypot(dx, dy);
 
     // Make a new plan every so often (slower bots think less often)
-    if (simTick >= botState.nextThink) {
-        botState.nextThink = simTick + level.thinkTicks + Math.floor(Math.random() * level.thinkTicks);
+    if (simTick >= ai.nextThink) {
+        ai.nextThink = simTick + level.thinkTicks + Math.floor(Math.random() * level.thinkTicks);
         plan.dir = Math.abs(dx) > ATTACK_RANGE - 20 ? Math.sign(dx) : 0;
         if (Math.random() < level.wander) plan.dir = Math.floor(Math.random() * 3) - 1;
         plan.jump = (dy < -40 && Math.abs(dx) < 180) || Math.random() < level.jumpChance;
@@ -2512,13 +2766,13 @@ function botThink(bot, target) {
     if (plan.dir === 0 && Math.abs(dx) > 2) bot.facing = Math.sign(dx); // turn to face you
 
     // Block: decide once each time you start an attack nearby
-    if (target.swing !== botState.lastSwingSeen) {
-        botState.lastSwingSeen = target.swing;
+    if (target.swing !== ai.lastSwingSeen) {
+        ai.lastSwingSeen = target.swing;
         if (target.attacking && dist < ATTACK_RANGE + 30 && Math.random() < level.blockChance) {
-            botState.blockUntil = simTick + 20;
+            ai.blockUntil = simTick + 20;
         }
     }
-    bot.blocking = simTick < botState.blockUntil;
+    bot.blocking = simTick < ai.blockUntil;
 
     // Attack when you're in reach and in front
     const facingTarget = dx * bot.facing >= -PLAYER_SIZE / 4;
@@ -2528,18 +2782,947 @@ function botThink(bot, target) {
 }
 
 /* =====================================================================
+   Chat: kept family friendly. Every message is filtered by the game that
+   SHOWS it (so a modified game can't skip the filter), links, emails and
+   phone numbers are hidden, and messages are rate limited.
+   ===================================================================== */
+
+const CHAT_MAX = 100;
+const CHAT_COOLDOWN = 1500;   // ms between messages from one player
+const CHAT_LOG_SIZE = 8;
+const CHAT_KEY = 'birdQuestXChat';
+
+// Blocked even inside other words ("fuuuck", "bullshit")
+const BAD_ROOTS = ['fuck', 'fuk', 'fck', 'shit', 'bitch', 'cunt', 'nigg', 'faggot', 'fagot', 'whore',
+    'slut', 'pussy', 'penis', 'vagina', 'boob', 'porn', 'dildo', 'bastard', 'retard', 'rape', 'molest', 'wank',
+    'jizz', 'motherf', 'asshole', 'dumbass', 'jackass', 'killyourself', 'nazi', 'hitler', 'kike',
+    'chink', 'tranny', 'horny', 'sexy'];
+// Blocked only as a whole word (so "class", "hello", "cockpit", "scrap" are fine)
+const BAD_WORDS = ['ass', 'arse', 'dick', 'cock', 'tit', 'tits', 'piss', 'damn', 'hell', 'crap', 'fag', 'hoe',
+    'sex', 'nude', 'nudes', 'cum', 'kys', 'wtf', 'stfu', 'gtfo', 'omfg', 'spic', 'idiot', 'stupid', 'dumb',
+    'loser', 'kill', 'die'];
+const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '@': 'a', '$': 's', '!': 'i', '+': 't' };
+
+let chatEnabled = true;
+let lastChatSent = 0;
+const chatLastFrom = new Map(); // who -> time of their last message
+
+function normalizeWord(word) {
+    return word.toLowerCase().split('').map(c => LEET[c] || c).join('').replace(/[^a-z]/g, '');
+}
+
+function isBadWord(word) {
+    const plain = normalizeWord(word);
+    if (!plain) return false;
+    const squashed = plain.replace(/(.)\1+/g, '$1'); // "fuuuuck" -> "fuck"
+    return [plain, squashed].some(w => BAD_WORDS.includes(w) || BAD_ROOTS.some(root => w.includes(root)));
+}
+
+function filterChat(text) {
+    let clean = String(text || '')
+        .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, CHAT_MAX);
+    // Personal info and links
+    clean = clean
+        .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[hidden]')
+        .replace(/(?:https?:\/\/|www\.)\S+/gi, '[hidden]')
+        .replace(/\S+\.(?:com|net|org|gg|io|co|me|tv|xyz|ly|app)\b\S*/gi, '[hidden]')
+        .replace(/(?:\+?\d[\s().-]*){7,}/g, '[hidden]');
+    // Spelled out with spaces or dots: "f u c k"
+    clean = clean.replace(/\b(?:\w[\s._-]){2,}\w\b/g, (letters) => {
+        const joined = letters.replace(/[\s._-]/g, '');
+        return isBadWord(joined) ? '*'.repeat(joined.length) : letters;
+    });
+    // Word by word
+    return clean.split(' ').map(word => (isBadWord(word) ? '*'.repeat(Math.max(3, word.length)) : word)).join(' ');
+}
+
+function setupChat() {
+    try { chatEnabled = localStorage.getItem(CHAT_KEY) !== 'off'; } catch (e) { /* storage blocked */ }
+    const form = document.getElementById('chat-form');
+    const input = document.getElementById('chat-input');
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        sendChat(input.value);
+        input.value = '';
+        input.blur();
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') input.blur(); });
+    document.getElementById('chat-toggle').addEventListener('click', () => {
+        chatEnabled = !chatEnabled;
+        try { localStorage.setItem(CHAT_KEY, chatEnabled ? 'on' : 'off'); } catch (e) { /* storage blocked */ }
+        updateChatVisibility();
+    });
+    // Press T to start typing
+    window.addEventListener('keydown', (e) => {
+        if (e.key.toLowerCase() === 't' && !isTyping(e) && chatEnabled && chatAvailable()) {
+            e.preventDefault();
+            const p = controlled();
+            Object.keys(p.keys).forEach(k => { p.keys[k] = false; });
+            p.blocking = false;
+            input.focus();
+        }
+    });
+    updateChatVisibility();
+}
+
+function chatAvailable() {
+    if (ffa.active) return ffa.isHost || (ffa.welcomed && ffa.hostVerified);
+    return match.phase !== 'idle' && !botMatch && !!connection;
+}
+
+function updateChatVisibility() {
+    const panel = document.getElementById('chat');
+    if (!panel) return;
+    panel.hidden = !chatAvailable();
+    panel.classList.toggle('chat-off', !chatEnabled);
+    document.getElementById('chat-toggle').textContent = chatEnabled ? 'Chat: On' : 'Chat: Off';
+}
+
+function clearChat() {
+    document.getElementById('chat-log').replaceChildren();
+    chatLastFrom.clear();
+    setTimeout(updateChatVisibility, 0);
+}
+
+function addChatLine(from, text, kind) {
+    const log = document.getElementById('chat-log');
+    const line = document.createElement('li');
+    line.className = `chat-line chat-${kind}`;
+    if (from) {
+        const who = document.createElement('b');
+        who.textContent = `${from}: `;
+        line.appendChild(who);
+    }
+    line.appendChild(document.createTextNode(text));
+    log.appendChild(line);
+    while (log.children.length > CHAT_LOG_SIZE) log.firstChild.remove();
+    log.scrollTop = log.scrollHeight;
+}
+
+// Show someone else's message (filtered and rate limited here, on our side)
+function receiveChat(from, text, kind, senderKey = from) {
+    const now = Date.now();
+    if (now - (chatLastFrom.get(senderKey) || 0) < CHAT_COOLDOWN - 300) return ''; // spam
+    const clean = filterChat(text);
+    if (!clean) return '';
+    chatLastFrom.set(senderKey, now);
+    if (chatEnabled) addChatLine(from, clean, kind);
+    return clean;
+}
+
+function sendChat(raw) {
+    if (!chatEnabled || !chatAvailable()) return;
+    const now = Date.now();
+    if (now - lastChatSent < CHAT_COOLDOWN) {
+        addChatLine('', 'Slow down a little!', 'system');
+        return;
+    }
+    const clean = filterChat(raw);
+    if (!clean) return;
+    lastChatSent = now;
+    if (ffa.active && ffa.isHost) {
+        addChatLine(myName, clean, 'me');
+        ffaBroadcast({ type: 'ffaChat', from: myName, text: clean });
+    } else if (ffa.active) {
+        // The host filters it again and shows it to everyone (us included)
+        if (connection && connection.open) connection.send({ type: 'chat', text: clean });
+    } else {
+        addChatLine(myName, clean, 'me');
+        send({ type: 'chat', text: clean });
+    }
+}
+
+/* =====================================================================
+   Free For All. Only the Owner or CoOwner can host (the database only
+   lets them create FFA rooms). Anyone with an account joins with the
+   code, and the host can add bots. The host's game runs the whole match:
+   everyone else only sends the keys they press, so there's nothing to
+   cheat with. The host also gets admin powers over the room.
+   ===================================================================== */
+
+const FFA_ROOM_PREFIX = 'bqx-ffa-';
+const FFA_MAX_BIRDS = 8;
+const FAR_AWAY = Object.freeze({ x: -10000, y: -10000 });
+
+const ffa = {
+    active: false,
+    isHost: false,
+    code: '',
+    myId: '',
+    hostUid: null,
+    hostVerified: false,
+    welcomed: false,
+    players: [],
+    conns: new Map(),
+    proxy: null,       // joiner: the keys we press, sent to the host
+    party: false,
+    winnerId: null,
+    nextBotId: 1
+};
+
+function ffaPlayer(id) { return ffa.players.find(p => p.id === id); }
+
+function controlled() {
+    if (!ffa.active) return me();
+    return (ffa.isHost && ffaPlayer('host')) || ffa.proxy || me();
+}
+
+function makeFfaPlayer(id, info) {
+    return Object.assign(makePlayer(0, 1), {
+        id,
+        name: cleanName(info.name) || 'Player',
+        character: BIRDS[info.character] ? info.character : 'chicken',
+        avatar: isValidAvatar(info.avatar) ? info.avatar : '',
+        uid: typeof info.uid === 'string' ? info.uid : null,
+        isBot: !!info.isBot,
+        alive: true,
+        frozen: false,
+        muted: false,
+        wins: Number.isFinite(info.wins) ? info.wins : 0,
+        inputSwing: 0,
+        input: null,
+        ai: info.isBot
+            ? { level: BOT_LEVELS[info.level] ? info.level : 'normal', nextThink: 0, plan: { dir: 0, jump: false, drop: false }, blockUntil: 0, lastSwingSeen: 0 }
+            : null
+    });
+}
+
+function setupFFA() {
+    ui.ffaHostBtn.addEventListener('click', hostFFA);
+    document.getElementById('ffa-join-btn').addEventListener('click', joinFFA);
+    ui.ffaCode.addEventListener('keydown', (e) => { if (e.key === 'Enter') joinFFA(); });
+    document.getElementById('ffa-add-bot-btn').addEventListener('click', ffaAddBot);
+    document.getElementById('ffa-clear-bots-btn').addEventListener('click', () => {
+        if (!ffa.isHost || match.phase !== 'idle') return;
+        ffa.players = ffa.players.filter(p => !p.isBot);
+        ffaBroadcastRoster();
+    });
+    ui.ffaStartBtn.addEventListener('click', ffaStartRound);
+    document.getElementById('ffa-leave-btn').addEventListener('click', () => leaveFFA());
+}
+
+/* ---------- Host side ---------- */
+
+async function hostFFA() {
+    if (!staffRole()) return showStatus('Only the Owner and CoOwner can host FFA rooms.', 'error');
+    randomMatchActive = false;
+    closeNetwork();
+    resetLobbyUi();
+    showStatus('Creating FFA room...', 'info');
+
+    let code = '';
+    try {
+        for (let i = 0; i < 6 && !code; i++) {
+            const candidate = generateRoomCode();
+            if (!(await get(ref(database, `ffaRooms/${candidate}`))).exists()) code = candidate;
+        }
+        if (!code) return showStatus('Could not make a room code. Try again.', 'error');
+        const roomRef = ref(database, `ffaRooms/${code}`);
+        await set(roomRef, { host: signedInUser.uid, createdAt: Date.now() });
+        onDisconnect(roomRef).remove(); // the room closes if we lose connection
+    } catch (error) {
+        return showStatus(`Could not create the room: ${error.message}. Publish the database rules.`, 'error');
+    }
+
+    Object.assign(ffa, { active: true, isHost: true, code, myId: 'host', hostUid: signedInUser.uid, hostVerified: true, welcomed: true, players: [], winnerId: null, party: false });
+    ffa.conns.clear();
+    ffa.players.push(makeFfaPlayer('host', { name: myName, character: selectedCharacter, avatar: myAvatar, uid: signedInUser.uid }));
+    match.phase = 'idle';
+    match.round = 0;
+
+    const currentPeer = new Peer(FFA_ROOM_PREFIX + code);
+    peer = currentPeer;
+    currentPeer.on('open', () => { if (peer === currentPeer) renderFFALobby('Share the code! Players join from "Free For All" in the lobby.'); });
+    currentPeer.on('connection', (conn) => {
+        if (peer !== currentPeer) return conn.close();
+        ffaAcceptConnection(conn);
+    });
+    currentPeer.on('error', (err) => {
+        if (peer !== currentPeer) return;
+        if (err.type === 'unavailable-id') leaveFFA('That room code was busy. Try hosting again.');
+        else if (err.type !== 'peer-unavailable') renderFFALobby('Connection problem: ' + err.type);
+    });
+
+    showStatus('', '');
+    showScreen('ffa');
+    clearChat();
+    renderFFALobby('Starting room...');
+}
+
+function ffaRefuse(conn, reason) {
+    try { conn.send({ type: 'ffaRefuse', reason }); } catch (e) { /* closed */ }
+    setTimeout(() => conn.close(), 400);
+}
+
+function ffaAcceptConnection(conn) {
+    const pending = { info: null, challenge: null, timer: null };
+
+    conn.on('data', async (data) => {
+        if (!data || typeof data !== 'object' || !ffa.active || !ffa.isHost) return;
+        const player = ffaPlayer(conn.peer);
+
+        switch (data.type) {
+            case 'ffaJoin': {
+                if (pending.info || player) return;
+                if (match.phase !== 'idle') return ffaRefuse(conn, 'A round is being played. Try again in a moment.');
+                if (ffa.players.length >= FFA_MAX_BIRDS) return ffaRefuse(conn, 'The room is full.');
+                if (typeof data.uid !== 'string' || !/^[A-Za-z0-9_-]{10,128}$/.test(data.uid)) {
+                    return ffaRefuse(conn, 'You need an account to join FFA.');
+                }
+                if (ffa.players.some(p => p.uid === data.uid)) return ffaRefuse(conn, "You're already in this room.");
+                pending.info = data;
+                pending.challenge = randomChallenge();
+                conn.send({ type: 'prove', challenge: pending.challenge });
+                pending.timer = setTimeout(() => {
+                    if (!ffaPlayer(conn.peer)) ffaRefuse(conn, "Couldn't confirm your account.");
+                }, PROOF_TIMEOUT);
+                break;
+            }
+            case 'proved': {
+                if (!pending.challenge || player) return;
+                clearTimeout(pending.timer);
+                let ok = false;
+                try {
+                    ok = (await get(ref(database, `matchProofs/${pending.info.uid}/${pending.challenge}`))).val() === true;
+                } catch (error) { console.error('FFA proof check failed:', error); }
+                if (!ok) return ffaRefuse(conn, "Couldn't confirm your account.");
+                if (match.phase !== 'idle' || ffa.players.length >= FFA_MAX_BIRDS) return ffaRefuse(conn, 'The room is full or a round is being played.');
+                ffa.players.push(makeFfaPlayer(conn.peer, { ...pending.info, isBot: false, wins: 0 }));
+                ffa.conns.set(conn.peer, conn);
+                conn.send({ type: 'ffaWelcome', yourId: conn.peer });
+                ffaBroadcastRoster();
+                addChatLine('', `${cleanName(pending.info.name) || 'Player'} joined.`, 'system');
+                break;
+            }
+            case 'prove': // the joiner checks we really are this room's host
+                proveMyAccount(data.challenge, conn);
+                break;
+            case 'ffaInput':
+                if (player) player.input = data;
+                break;
+            case 'chat': {
+                if (!player || player.muted) return;
+                const clean = receiveChat(player.name, data.text, 'opponent', player.id);
+                if (clean) ffaBroadcast({ type: 'ffaChat', from: player.name, text: clean });
+                break;
+            }
+        }
+    });
+
+    conn.on('close', () => {
+        if (!ffa.active || !ffa.isHost) return;
+        ffa.conns.delete(conn.peer);
+        const player = ffaPlayer(conn.peer);
+        if (player) {
+            ffa.players = ffa.players.filter(p => p !== player);
+            ffaBroadcastRoster();
+            addChatLine('', `${player.name} left.`, 'system');
+        }
+    });
+}
+
+function ffaBroadcast(msg) {
+    ffa.conns.forEach(conn => { if (conn.open) conn.send(msg); });
+}
+
+function ffaRosterInfo() {
+    return ffa.players.map(p => ({
+        id: p.id, name: p.name, character: p.character, avatar: p.avatar,
+        uid: p.uid, isBot: p.isBot, wins: p.wins, muted: p.muted
+    }));
+}
+
+function ffaBroadcastRoster() {
+    ffaBroadcast({ type: 'ffaRoster', players: ffaRosterInfo() });
+    if (match.phase === 'idle') renderFFALobby();
+    renderRoomPowers();
+}
+
+function ffaAddBot() {
+    if (!ffa.isHost || match.phase !== 'idle') return;
+    if (ffa.players.length >= FFA_MAX_BIRDS) return renderFFALobby('The room is full.');
+    const level = BOT_LEVELS[ui.ffaBotLevel.value] ? ui.ffaBotLevel.value : 'normal';
+    const birds = Object.keys(BIRDS);
+    const number = ffa.nextBotId++;
+    ffa.players.push(makeFfaPlayer(`bot${number}`, {
+        name: `${BOT_LEVELS[level].label} Bot ${number}`,
+        character: birds[Math.floor(Math.random() * birds.length)],
+        isBot: true,
+        level
+    }));
+    ffaBroadcastRoster();
+}
+
+function ffaSpawn(player, index, count) {
+    const x = count <= 1 ? 375 : 40 + index * ((CANVAS_WIDTH - PLAYER_SIZE - 80) / (count - 1));
+    const facing = x < CANVAS_WIDTH / 2 ? 1 : -1;
+    const keep = {
+        id: player.id, name: player.name, character: player.character, avatar: player.avatar, uid: player.uid,
+        isBot: player.isBot, wins: player.wins, muted: player.muted, ai: player.ai,
+        swing: player.swing, inputSwing: player.inputSwing
+    };
+    Object.assign(player, makePlayer(x, facing), keep, { alive: true, frozen: false, input: null });
+}
+
+function ffaStartRound() {
+    if (!ffa.isHost || match.phase !== 'idle') return;
+    if (ffa.players.length < 2) return renderFFALobby('Add a bot or wait for someone to join first.');
+    simTick = 0;
+    fx = currentEventFx();
+    ffa.party = fx.party;
+    ffa.winnerId = null;
+    ffa.players.forEach((p, i) => ffaSpawn(p, i, ffa.players.length));
+    match.round += 1;
+    match.phase = 'intro';
+    match.phaseTime = performance.now();
+    ffaShowGame();
+    ffaBroadcastState(performance.now());
+}
+
+function ffaBackToLobby() {
+    match.phase = 'idle';
+    ffaBroadcastState(performance.now());
+    ffaBroadcastRoster();
+    showScreen('ffa');
+    const winner = ffaPlayer(ffa.winnerId);
+    renderFFALobby(winner ? `${winner.name} won! Start another round?` : 'Start another round?');
+    renderRoomPowers();
+}
+
+function ffaApplyInput(player) {
+    const input = player.input;
+    if (!input || player.frozen) {
+        Object.keys(player.keys).forEach(k => { player.keys[k] = false; });
+        player.blocking = false;
+        return;
+    }
+    const keys = input.keys || {};
+    player.keys.w = keys.w === true;
+    player.keys.a = keys.a === true;
+    player.keys.s = keys.s === true;
+    player.keys.d = keys.d === true;
+    player.blocking = input.blocking === true;
+    // Their attack counter went up: try to attack (we enforce the cooldown)
+    if (Number.isFinite(input.swing) && input.swing > player.inputSwing) {
+        player.inputSwing = input.swing;
+        tryAttack(player);
+    }
+}
+
+function ffaCheckHit(attacker, target) {
+    if (!attacker.attacking || attacker.hasHitThisSwing || !target.alive) return;
+    const dx = target.x - attacker.x;
+    const dy = target.y - attacker.y;
+    if (Math.hypot(dx, dy) <= ATTACK_RANGE && dx * attacker.facing >= -PLAYER_SIZE / 4) {
+        attacker.hasHitThisSwing = true;
+        target.health = Math.max(0, target.health - hitDamage(target.blocking));
+    }
+}
+
+function ffaStep(now) {
+    simTick++;
+
+    if (!ffa.isHost) {
+        // Joiner: only send our keys. The host moves everyone.
+        const proxy = ffa.proxy;
+        if (proxy.attacking && simTick >= proxy.attackEndTick) proxy.attacking = false;
+        if ((match.phase === 'intro' || match.phase === 'fight') && simTick % 2 === 0 && connection && connection.open) {
+            connection.send({ type: 'ffaInput', keys: { ...proxy.keys }, blocking: proxy.blocking, swing: proxy.swing });
+        }
+        return;
+    }
+
+    const elapsed = now - match.phaseTime;
+    if (match.phase === 'intro' && elapsed >= ROUND_INTRO_TIME) {
+        match.phase = 'fight';
+        match.phaseTime = now;
+    }
+    const roundFrozen = match.phase !== 'fight';
+    const alive = ffa.players.filter(p => p.alive);
+
+    for (const p of alive) {
+        const frozen = roundFrozen || p.frozen;
+        if (p.isBot) {
+            if (!frozen) {
+                const target = alive.filter(o => o !== p).reduce((best, o) =>
+                    (!best || Math.hypot(o.x - p.x, o.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y) ? o : best), null);
+                if (target) botThink(p, target, p.ai);
+            }
+        } else if (p.id !== 'host') {
+            ffaApplyInput(p);
+        }
+        if (frozen) {
+            p.attacking = false;
+            p.blocking = false;
+        }
+        updatePlayer(p, FAR_AWAY, frozen); // birds pass through each other in FFA
+    }
+
+    if (!roundFrozen) {
+        for (const a of alive) for (const t of alive) if (a !== t && !a.frozen) ffaCheckHit(a, t);
+    }
+
+    if (match.phase === 'fight') {
+        let changed = false;
+        alive.forEach(p => { if (p.health <= 0) { p.alive = false; changed = true; } });
+        if (changed) renderRoomPowers();
+        const standing = ffa.players.filter(p => p.alive);
+        if (standing.length <= 1) {
+            ffa.winnerId = standing[0] ? standing[0].id : null;
+            if (standing[0]) standing[0].wins += 1;
+            match.phase = 'roundOver';
+            match.phaseTime = now;
+        }
+    } else if (match.phase === 'roundOver' && elapsed >= ROUND_END_DELAY) {
+        ffaBackToLobby();
+        return;
+    }
+
+    if (simTick % 2 === 0) ffaBroadcastState(now);
+}
+
+function ffaBroadcastState(now) {
+    const round1 = (n) => Math.round(n * 10) / 10;
+    ffaBroadcast({
+        type: 'ffaState',
+        phase: match.phase,
+        elapsed: Math.round(now - match.phaseTime),
+        round: match.round,
+        winnerId: ffa.winnerId,
+        party: ffa.party,
+        players: ffa.players.map(p => ({
+            id: p.id, x: round1(p.x), y: round1(p.y), vy: round1(p.vy), facing: p.facing,
+            health: p.health, alive: p.alive, blocking: p.blocking, attacking: p.attacking, frozen: p.frozen
+        }))
+    });
+}
+
+/* ---------- Admin powers: in your FFA room or your bot match ---------- */
+
+function applyPower(p, host, action, canRevive) {
+    switch (action) {
+        case 'kill':
+            if (p.alive !== false) p.health = 0;
+            break;
+        case 'heal':
+            if (p.alive !== false) p.health = MAX_HEALTH;
+            break;
+        case 'revive':
+            if (p.alive === false && canRevive) {
+                p.alive = true;
+                p.health = MAX_HEALTH;
+                p.x = host ? host.x : 375;
+                p.y = 0;
+                p.vy = 0;
+            }
+            break;
+        case 'teleport':
+            if (host) {
+                p.x = Math.max(0, Math.min(CANVAS_WIDTH - PLAYER_SIZE, host.x + host.facing * 60));
+                p.y = host.y;
+                p.vy = 0;
+            }
+            break;
+        case 'random': {
+            const spot = PLATFORMS[Math.floor(Math.random() * PLATFORMS.length)];
+            p.x = Math.max(0, Math.min(CANVAS_WIDTH - PLAYER_SIZE, spot.x + Math.random() * Math.max(1, spot.w - PLAYER_SIZE)));
+            p.y = spot.y - PLAYER_SIZE - 1;
+            p.vy = 0;
+            break;
+        }
+        case 'freeze':
+            p.frozen = !p.frozen;
+            break;
+        case 'launch':
+            p.vy = -24;
+            p.onGround = false;
+            break;
+        case 'mute':
+            if (!p.isBot) p.muted = !p.muted;
+            break;
+    }
+}
+
+function roomPower(id, action) {
+    if (!isAdmin()) return;
+
+    // Practice bot match: powers work on the bot (and on you for heals)
+    if (botMatch && !ffa.active && match.phase !== 'idle') {
+        const target = id === 'me' ? me() : them();
+        applyPower(target, me(), action, false);
+        renderRoomPowers();
+        return;
+    }
+
+    if (!ffa.active || !ffa.isHost) return;
+    const host = ffaPlayer('host');
+    const targets = id === '*' ? ffa.players.filter(p => p.id !== 'host')
+        : id === '*bots' ? ffa.players.filter(p => p.isBot)
+        : id === 'me' ? [host]
+        : [ffaPlayer(id)].filter(Boolean);
+    targets.forEach(p => {
+        if (action === 'kick') {
+            if (match.phase !== 'idle' && !p.isBot) applyPower(p, host, 'kill');
+            const conn = ffa.conns.get(p.id);
+            if (conn) ffaRefuse(conn, 'You were removed from the room by the host.');
+            ffa.players = ffa.players.filter(x => x !== p);
+            ffa.conns.delete(p.id);
+        } else {
+            applyPower(p, host, action, match.phase === 'fight');
+        }
+    });
+    if (action === 'mute' || action === 'kick') ffaBroadcastRoster();
+    else renderRoomPowers();
+}
+
+function renderRoomPowers() {
+    const section = document.getElementById('room-powers');
+    if (!section) return;
+    const inBot = botMatch && !ffa.active && match.phase !== 'idle';
+    const show = isAdmin() && ((ffa.active && ffa.isHost) || inBot);
+    section.hidden = !show;
+    if (!show) return;
+    document.getElementById('room-powers-all').hidden = inBot;
+    document.getElementById('room-powers-title').textContent = inBot ? 'Bot match powers' : `Room powers · FFA ${ffa.code}`;
+
+    const targets = inBot
+        ? [Object.assign({}, them(), { id: 'bot', name: opponentName, isBot: true, alive: true })]
+        : ffa.players.filter(p => p.id !== 'host');
+    const list = document.getElementById('room-powers-list');
+    if (!targets.length) {
+        const empty = document.createElement('li');
+        empty.className = 'admin-empty';
+        empty.textContent = 'Nobody else is in the room yet.';
+        list.replaceChildren(empty);
+        return;
+    }
+    list.replaceChildren(...targets.map(p => {
+        const row = document.createElement('li');
+        row.className = 'admin-row';
+        const label = document.createElement('span');
+        label.textContent = `${p.name}${p.isBot ? ' (bot)' : ''}${p.alive === false ? ' (out)' : ''}${p.frozen ? ' (frozen)' : ''}${p.muted ? ' (muted)' : ''}`;
+        row.appendChild(label);
+        const actions = document.createElement('span');
+        actions.className = 'power-buttons';
+        const powers = [['kill', 'Kill'], ['heal', 'Heal'], ['teleport', 'Teleport to me'], ['random', 'Random spot'],
+            ['freeze', p.frozen ? 'Unfreeze' : 'Freeze'], ['launch', 'Launch']];
+        if (!inBot) {
+            powers.splice(1, 0, ['revive', 'Revive']);
+            if (!p.isBot) powers.push(['mute', p.muted ? 'Unmute' : 'Mute']);
+            powers.push(['kick', p.isBot ? 'Remove' : 'Kick']);
+        }
+        powers.forEach(([action, text]) => actions.appendChild(makeFriendAction(text, () => roomPower(p.id, action))));
+        row.appendChild(actions);
+        return row;
+    }));
+}
+
+/* ---------- Joining ---------- */
+
+async function joinFFA() {
+    const code = ui.ffaCode.value.trim().toUpperCase();
+    if (!/^[A-HJ-NP-Z2-9]{4}$/.test(code)) return showStatus('Enter the 4-letter FFA room code.', 'error');
+    if (!signedInUser) return showStatus('You need an account to join FFA. Sign in first.', 'error');
+    if (isBanned) return showStatus('This account is banned from online matches.', 'error');
+
+    randomMatchActive = false;
+    closeNetwork();
+    resetLobbyUi();
+    showStatus('Finding the FFA room...', 'info');
+    let room = null;
+    try {
+        room = (await get(ref(database, `ffaRooms/${code}`))).val();
+    } catch (error) {
+        return showStatus(`Could not look up the room: ${error.message}`, 'error');
+    }
+    if (!room || typeof room.host !== 'string') return showStatus('No FFA room with that code.', 'error');
+
+    Object.assign(ffa, { active: true, isHost: false, code, myId: '', hostUid: room.host, hostVerified: false, welcomed: false, players: [], winnerId: null, party: false });
+    ffa.proxy = makePlayer(0, 1);
+    match.phase = 'idle';
+    const challenge = randomChallenge();
+
+    const currentPeer = new Peer();
+    peer = currentPeer;
+    currentPeer.on('open', () => {
+        if (peer !== currentPeer) return;
+        const conn = currentPeer.connect(FFA_ROOM_PREFIX + code, { reliable: true });
+        connection = conn;
+        conn.on('open', () => {
+            conn.send({
+                type: 'ffaJoin', name: myName, character: selectedCharacter || 'chicken',
+                avatar: isValidAvatar(myAvatar) ? myAvatar : '', uid: signedInUser.uid
+            });
+            conn.send({ type: 'prove', challenge }); // check the host really owns this room
+        });
+        conn.on('data', (data) => { if (connection === conn) ffaJoinerData(conn, data, challenge); });
+        conn.on('close', () => { if (connection === conn && ffa.active) leaveFFA('The FFA room closed.'); });
+    });
+    currentPeer.on('error', (err) => {
+        if (peer !== currentPeer) return;
+        leaveFFA(err.type === 'peer-unavailable' ? "That FFA room isn't open right now." : 'Connection error: ' + err.type);
+    });
+    setTimeout(() => {
+        if (peer === currentPeer && ffa.active && !(ffa.welcomed && ffa.hostVerified)) leaveFFA("Couldn't join the FFA room.");
+    }, PROOF_TIMEOUT + 4000);
+}
+
+async function ffaJoinerData(conn, data, challenge) {
+    if (!data || typeof data !== 'object' || !ffa.active || ffa.isHost) return;
+    switch (data.type) {
+        case 'prove':
+            proveMyAccount(data.challenge, conn);
+            break;
+        case 'proved': {
+            if (ffa.hostVerified) return;
+            let ok = false;
+            try {
+                ok = (await get(ref(database, `matchProofs/${ffa.hostUid}/${challenge}`))).val() === true;
+            } catch (error) { console.error('Host check failed:', error); }
+            if (!ok) return leaveFFA("That room's host couldn't be confirmed.");
+            ffa.hostVerified = true;
+            ffaMaybeShowLobby();
+            break;
+        }
+        case 'ffaWelcome':
+            if (typeof data.yourId !== 'string') return;
+            ffa.myId = data.yourId;
+            ffa.welcomed = true;
+            ffaMaybeShowLobby();
+            break;
+        case 'ffaRefuse':
+            leaveFFA(String(data.reason || 'You could not join.').slice(0, 120));
+            break;
+        case 'ffaRoster':
+            ffaApplyRoster(data.players);
+            break;
+        case 'ffaState':
+            if (ffa.hostVerified && ffa.welcomed) ffaApplyState(data);
+            break;
+        case 'ffaChat':
+            if (ffa.hostVerified && chatEnabled) {
+                const clean = filterChat(data.text); // filter again on our side
+                const from = cleanName(data.from) || 'Player';
+                if (clean) addChatLine(from, clean, from === myName ? 'me' : 'opponent');
+            }
+            break;
+        case 'ffaClosed':
+            leaveFFA('The host closed the FFA room.');
+            break;
+    }
+}
+
+function ffaMaybeShowLobby() {
+    if (!ffa.welcomed || !ffa.hostVerified) return;
+    showStatus('', '');
+    showScreen('ffa');
+    clearChat();
+    renderFFALobby('Waiting for the host to start...');
+}
+
+function ffaApplyRoster(list) {
+    if (!Array.isArray(list)) return;
+    ffa.players = list.slice(0, FFA_MAX_BIRDS).filter(info => info && typeof info.id === 'string').map(info => {
+        const player = ffaPlayer(info.id) || makeFfaPlayer(info.id, info);
+        player.name = cleanName(info.name) || 'Player';
+        player.wins = Number.isFinite(info.wins) ? info.wins : 0;
+        player.muted = !!info.muted;
+        player.isBot = !!info.isBot;
+        player.avatar = isValidAvatar(info.avatar) ? info.avatar : '';
+        player.uid = typeof info.uid === 'string' ? info.uid : null;
+        return player;
+    });
+    if (match.phase === 'idle') renderFFALobby();
+}
+
+function ffaApplyState(state) {
+    const before = match.phase;
+    const phase = ['idle', 'intro', 'fight', 'roundOver'].includes(state.phase) ? state.phase : 'idle';
+    match.phase = phase;
+    if (phase !== before) match.phaseTime = performance.now() - (Number(state.elapsed) || 0);
+    if (Number.isFinite(state.round)) match.round = state.round;
+    ffa.winnerId = typeof state.winnerId === 'string' ? state.winnerId : null;
+    ffa.party = !!state.party;
+    (Array.isArray(state.players) ? state.players : []).forEach(sp => {
+        const p = sp && ffaPlayer(sp.id);
+        if (!p || ![sp.x, sp.y, sp.health].every(Number.isFinite)) return;
+        p.x = sp.x;
+        p.y = sp.y;
+        p.vy = Number.isFinite(sp.vy) ? sp.vy : 0;
+        p.facing = sp.facing === -1 ? -1 : 1;
+        p.health = sp.health;
+        p.alive = !!sp.alive;
+        p.blocking = !!sp.blocking;
+        p.attacking = !!sp.attacking;
+        p.frozen = !!sp.frozen;
+    });
+    if (phase !== 'idle' && before === 'idle') ffaShowGame();
+    if (phase === 'idle' && before !== 'idle') {
+        showScreen('ffa');
+        const winner = ffaPlayer(ffa.winnerId);
+        renderFFALobby(winner ? `${winner.name} won the round! Waiting for the host...` : 'Waiting for the host...');
+    }
+}
+
+/* ---------- Shared ---------- */
+
+function ffaShowGame() {
+    ui.gameScreen.classList.add('ffa-mode');
+    ui.hudRound.textContent = 'Free For All';
+    ui.hudFx.textContent = fxLabel(ffa.isHost ? fx : { ...NO_FX, party: ffa.party });
+    showScreen('game');
+    updateChatVisibility();
+    if (!loopRunning) {
+        loopRunning = true;
+        lastFrameTime = performance.now();
+        stepAccumulator = 0;
+        requestAnimationFrame(gameLoop);
+    }
+}
+
+function renderFFALobby(message) {
+    if (!ffa.active) return;
+    const code = document.createElement('strong');
+    code.textContent = ffa.code;
+    ui.ffaCodeDisplay.replaceChildren(document.createTextNode('Room code: '), code);
+    if (message !== undefined) {
+        ui.ffaStatus.textContent = message;
+        ui.ffaStatus.hidden = !message;
+    }
+    ui.ffaHostControls.hidden = !ffa.isHost;
+    ui.ffaStartBtn.disabled = ffa.players.length < 2;
+    ui.ffaPlayers.replaceChildren(...ffa.players.map(p => {
+        const row = document.createElement('li');
+        row.className = 'friend-entry';
+        const label = document.createElement('span');
+        label.className = 'friend-label';
+        const img = document.createElement('img');
+        img.className = 'mini-avatar';
+        img.alt = '';
+        img.src = avatarSrc(p.avatar);
+        const name = document.createElement('span');
+        name.textContent = `${p.name}${p.id === ffa.myId ? ' (you)' : ''}${p.id === 'host' ? ' · host' : ''}`;
+        const extra = document.createElement('code');
+        extra.textContent = `${BIRDS[p.character].name} · ${p.wins} win${p.wins === 1 ? '' : 's'}${p.muted ? ' · muted' : ''}`;
+        label.append(img, name, ...makeTagPills(p.uid), extra);
+        row.appendChild(label);
+        if (ffa.isHost && p.id !== 'host') {
+            row.appendChild(makeFriendAction(p.isBot ? 'Remove' : 'Kick', () => roomPower(p.id, 'kick')));
+        }
+        return row;
+    }));
+    updateChatVisibility();
+}
+
+function leaveFFA(message) {
+    if (!ffa.active) return;
+    const wasHost = ffa.isHost;
+    const code = ffa.code;
+    const conns = [...ffa.conns.values()];
+    if (wasHost) {
+        ffaBroadcast({ type: 'ffaClosed' });
+        remove(ref(database, `ffaRooms/${code}`)).catch(() => {});
+    }
+    Object.assign(ffa, { active: false, isHost: false, code: '', myId: '', players: [], winnerId: null, welcomed: false, hostVerified: false });
+    ffa.conns.clear();
+    match.phase = 'idle';
+    fx = { ...NO_FX };
+    ui.gameScreen.classList.remove('ffa-mode');
+    // Give the goodbye message a moment to send before closing
+    const oldPeer = peer;
+    const oldConnection = connection;
+    peer = null;
+    connection = null;
+    setTimeout(() => {
+        conns.forEach(c => { try { c.close(); } catch (e) { /* already closed */ } });
+        if (oldConnection) oldConnection.close();
+        if (oldPeer) oldPeer.destroy();
+    }, 300);
+    renderRoomPowers();
+    showScreen('menu');
+    showStatus(message || '', message ? 'error' : '');
+    updateChatVisibility();
+}
+
+function drawFFA(now) {
+    drawSky(now, ffa.isHost ? fx.party : ffa.party);
+    ffa.players.filter(p => p.alive).forEach(p => {
+        drawBird(p, p.name, p.id === ffa.myId, tagsOf(p.uid));
+        if (p.frozen) {
+            ctx.strokeStyle = 'rgba(120, 200, 255, 0.9)';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(p.x - 3, p.y - 3, PLAYER_SIZE + 6, PLAYER_SIZE + 6);
+        }
+    });
+
+    if (simTick % 15 === 0) {
+        ui.roomDisplay.textContent = `FFA ${ffa.code} · ${ffa.players.filter(p => p.alive).length} left`;
+    }
+
+    let big = '';
+    let small = '';
+    const elapsed = now - match.phaseTime;
+    if (match.phase === 'intro') big = elapsed < ROUND_INTRO_TIME * 0.65 ? 'Free For All' : 'Fight!';
+    else if (match.phase === 'fight' && elapsed < 500) big = 'Fight!';
+    else if (match.phase === 'roundOver') {
+        const winner = ffaPlayer(ffa.winnerId);
+        big = winner ? `${winner.name} wins!` : 'Nobody wins!';
+        small = 'Last bird standing';
+    }
+    if (!big) return;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.fillRect(0, CANVAS_HEIGHT / 2 - 70, CANVAS_WIDTH, small ? 130 : 100);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#1a1a2e';
+    ctx.fillStyle = '#ffd23f';
+    ctx.font = 'bold 48px Arial';
+    ctx.strokeText(big, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
+    ctx.fillText(big, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
+    if (small) {
+        ctx.font = 'bold 22px Arial';
+        ctx.lineWidth = 4;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeText(small, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 32);
+        ctx.fillText(small, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 32);
+    }
+}
+
+/* =====================================================================
    Drawing
    ===================================================================== */
 
-function draw(now) {
+function drawSky(now, party) {
     const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
-    sky.addColorStop(0, '#5bb8f5');
-    sky.addColorStop(1, '#c9ecff');
+    if (party) {
+        // Party Mode: colour-cycling sky and falling confetti
+        const hue = (now / 20) % 360;
+        sky.addColorStop(0, `hsl(${hue}, 80%, 60%)`);
+        sky.addColorStop(1, `hsl(${(hue + 80) % 360}, 80%, 75%)`);
+    } else {
+        sky.addColorStop(0, '#5bb8f5');
+        sky.addColorStop(1, '#c9ecff');
+    }
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-
     drawClouds();
+    if (party) {
+        for (let i = 0; i < 40; i++) {
+            const x = (i * 97 + Math.sin(now / 900 + i) * 30 + CANVAS_WIDTH) % CANVAS_WIDTH;
+            const y = (now / (6 + (i % 5)) + i * 53) % CANVAS_HEIGHT;
+            ctx.fillStyle = `hsl(${(i * 47) % 360}, 90%, 60%)`;
+            ctx.fillRect(x, y, 6, 10);
+        }
+    }
     drawGround();
+}
+
+function draw(now) {
+    drawSky(now, fx.party);
     drawBird(player1, nameOf('p1'), isHost, tagsOf(uidOf('p1')));
     drawBird(player2, nameOf('p2'), !isHost, tagsOf(uidOf('p2')));
     drawBanner(now);
@@ -2711,3 +3894,4 @@ function showStatus(message, type) {
     ui.connectionStatus.className = 'status ' + (type || '');
     ui.connectionStatus.hidden = !message;
 }
+

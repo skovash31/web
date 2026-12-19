@@ -13,6 +13,7 @@ export {
 export {
   get,
   off,
+  onDisconnect,
   onValue,
   ref,
   remove,
