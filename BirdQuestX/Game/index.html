@@ -11,21 +11,52 @@
 </head>
 <body>
     <!-- Username shown in the corner of every menu -->
-    <button id="user-badge" class="user-badge" type="button" title="Change your name">
-        <img src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="">
+    <button id="user-badge" class="user-badge" type="button" title="Edit your profile">
+        <img id="user-badge-img" src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="">
         <span id="user-badge-name">Player</span>
+        <span id="user-badge-tag" class="staff-tag" hidden></span>
     </button>
 
-    <!-- 1. Profile: name + bird -->
-    <section id="profile-screen" class="screen panel">
-        <h1 class="panel-title">Choose Your Bird</h1>
+    <!-- Profile: picture, name and @name (opens when you press your name in the corner) -->
+    <section id="name-screen" class="screen panel" hidden>
+        <h1 class="panel-title">Your Profile</h1>
+
+        <div class="avatar-editor">
+            <img id="avatar-preview" class="avatar-large" src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="Your profile picture">
+            <div class="avatar-actions">
+                <label class="btn btn-small" for="avatar-file">Upload Picture</label>
+                <input type="file" id="avatar-file" accept="image/png, image/jpeg, image/webp, image/gif" hidden>
+                <button id="avatar-remove-btn" class="btn btn-small btn-ghost" type="button">Remove</button>
+                <div class="avatar-presets" role="group" aria-label="Or use a bird">
+                    <button type="button" class="avatar-preset" data-preset="chicken" title="Chicken"><img src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="Chicken"></button>
+                    <button type="button" class="avatar-preset" data-preset="rooster" title="Rooster"><img src="../BQX assets/Game Assets/Birds/Rooster/Rooster Idle.png" alt="Rooster"></button>
+                    <button type="button" class="avatar-preset" data-preset="quail" title="Quail"><img src="../BQX assets/Game Assets/Birds/Quail/Quail Idle.png" alt="Quail"></button>
+                </div>
+            </div>
+        </div>
 
         <label class="field">
-            <span class="field-label">Your Name</span>
+            <span class="field-label">Display Name</span>
             <input type="text" id="username-input" maxlength="16" placeholder="Enter a name" autocomplete="nickname" spellcheck="false">
+        </label>
+        <label class="field">
+            <span class="field-label">Your @name (nobody else can have it)</span>
+            <span class="handle-row">
+                <span class="handle-at">@</span>
+                <input type="text" id="handle-input" maxlength="16" placeholder="yourname" autocomplete="off" autocapitalize="none" spellcheck="false">
+            </span>
         </label>
         <p id="username-preview" class="username-preview" aria-live="polite"></p>
         <p id="username-status" class="username-status" role="status" aria-live="polite"></p>
+
+        <button id="save-profile-btn" class="btn btn-primary" type="button">Save</button>
+        <button id="close-profile-btn" class="btn btn-ghost" type="button">Back</button>
+    </section>
+
+    <!-- 1. Choose a bird -->
+    <section id="profile-screen" class="screen panel">
+        <h1 class="panel-title">Choose Your Bird</h1>
+        <p class="panel-subtitle">Press your name in the corner to change your name or picture</p>
 
         <div class="character-grid">
             <button type="button" class="character-card pixel-art" data-character="chicken">
@@ -72,11 +103,12 @@
 
         <section class="friends-card" aria-labelledby="friends-title">
             <h2 id="friends-title">Friends</h2>
+            <p class="player-id-line">Your @name: <code id="my-handle">-</code></p>
             <p class="player-id-line">Your Friend Code: <code id="player-id" class="friend-code">Sign in to load</code>
                 <button id="copy-player-id-btn" class="btn btn-small" type="button" disabled>Copy</button>
             </p>
             <form id="add-friend-form" class="join-row">
-                <input type="text" id="friend-player-id" placeholder="CODE OR @NAME" maxlength="40" autocomplete="off" spellcheck="false" required>
+                <input type="text" id="friend-player-id" placeholder="@NAME OR CODE" maxlength="40" autocomplete="off" spellcheck="false" required>
                 <button class="btn" type="submit">Add</button>
             </form>
             <p id="friends-status" class="friends-status" role="status" aria-live="polite"></p>
@@ -86,13 +118,14 @@
             <ul id="friend-list" class="friend-list"></ul>
         </section>
 
-        <button id="back-to-character-btn" class="btn btn-ghost">Change Name / Bird</button>
+        <button id="back-to-character-btn" class="btn btn-ghost">Change Bird</button>
     </section>
 
     <!-- 3. Fight -->
     <section id="game-screen" class="screen" hidden>
         <header class="hud">
             <div class="hud-player">
+                <img id="hud-p1-avatar" class="hud-avatar" alt="">
                 <span id="hud-p1-name" class="hud-name">P1</span>
                 <span id="hud-p1-pips" class="pips"></span>
             </div>
@@ -103,6 +136,7 @@
             <div class="hud-player hud-right">
                 <span id="hud-p2-pips" class="pips"></span>
                 <span id="hud-p2-name" class="hud-name">P2</span>
+                <img id="hud-p2-avatar" class="hud-avatar" alt="">
             </div>
             <button id="leave-btn" class="btn btn-small btn-danger">Leave</button>
         </header>
@@ -154,6 +188,10 @@
                 <button id="admin-close-btn" class="btn btn-small" type="button" aria-label="Close admin panel">✕</button>
             </div>
             <p id="admin-stats" class="admin-stats">Loading...</p>
+            <label class="admin-toggle">
+                <input type="checkbox" id="admin-tag-toggle">
+                <span>Show my <b id="admin-tag-name">Owner</b> tag on my name</span>
+            </label>
 
             <form id="admin-find-form" class="join-row">
                 <input type="text" id="admin-find-input" placeholder="CODE OR @NAME" maxlength="40" autocomplete="off" spellcheck="false" required>

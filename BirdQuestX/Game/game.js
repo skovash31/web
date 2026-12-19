@@ -82,9 +82,13 @@ const PUBLIC_ROOM_PREFIX = 'bqx-public-'; // random matches for players with acc
 const GUEST_ROOM_PREFIX = 'bqx-guest-';   // random matches for guests (no account)
 const PROOF_TIMEOUT = 8000;               // ms to prove you really have an account
 
-// The admin account. The database rules check this same email, so editing this
-// file can open the panel but can't make its buttons work for anyone else.
-const ADMIN_EMAIL = 'gabrielkovash7@gmail.com';
+// Admin accounts and their tags. The database rules check these same emails,
+// so editing this file can open the panel but can't make it work for anyone else.
+const STAFF = {
+    'jrfdude14@gmail.com': 'Owner',
+    'gabrielkovash7@gmail.com': 'CoOwner'
+};
+const TAG_COLORS = { Owner: '#ffb400', CoOwner: '#7fb2ff' };
 const PUBLIC_ROOM_SLOTS = 10;
 const JOIN_TIMEOUT = 6000;
 
@@ -98,6 +102,11 @@ const FRIEND_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/; // same letters as room codes
 
 const ASSETS = '../BQX assets/';
 const BIRD_KEY = 'birdQuestXBird';
+const AVATAR_KEY = 'birdQuestXAvatar';    // also read by ../mainpage.html
+const AVATAR_SIZE = 96;                   // pictures are shrunk to 96x96
+const AVATAR_MAX = 60000;                 // max characters of a saved picture
+const AVATAR_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const DEFAULT_AVATAR = ASSETS + 'Game Assets/Birds/Chicken/Chicken Idle.png';
 
 // Every playable bird. All the art faces LEFT; the game flips it to face right.
 // "fly" frames play in a loop while the bird is in the air.
@@ -148,9 +157,17 @@ let friendRefs = [];
 let currentFriends = {};
 let incomingFriendRequests = {};
 let myFriendCode = '';
+let myAvatar = '';        // our profile picture ('' = default bird)
+let pendingAvatar = null; // picture picked on the profile screen but not saved yet
+let opponentAvatar = '';
+let myHandle = '';        // our @name (accounts only)
+let handleCheckTimer = null;
+let screenBeforeProfile = 'profile';
 let authKnown = false;    // true once Firebase has told us if we're signed in
 let isBanned = false;
 let adminRefs = [];
+let staffTags = {};       // uid -> 'Owner' / 'CoOwner' for staff who turned their tag on
+let opponentUid = null;   // set once the opponent proved their account
 
 // Who's on the other end of the connection, before the match starts
 const peerInfo = { hello: false, verified: false, uid: null, challenge: null, proofTimer: null };
@@ -220,6 +237,8 @@ const player2 = makePlayer(SPAWN.p2, -1);
 const me = () => (isHost ? player1 : player2);
 const them = () => (isHost ? player2 : player1);
 const nameOf = (key) => ((key === 'p1') === isHost ? myName : opponentName);
+// Account id behind each bird (only for signed-in players whose account was proven)
+const uidOf = (key) => ((key === 'p1') === isHost ? (signedInUser && signedInUser.uid) : opponentUid);
 const myKey = () => (isHost ? 'p1' : 'p2');
 
 /* =====================================================================
@@ -236,7 +255,9 @@ function init() {
 
     [
         'profile-screen', 'menu-screen', 'game-screen',
-        'user-badge', 'user-badge-name', 'username-input', 'username-preview', 'username-status', 'confirm-character-btn',
+        'user-badge', 'user-badge-name', 'user-badge-img', 'username-input', 'username-preview', 'username-status', 'confirm-character-btn',
+        'name-screen', 'handle-input', 'avatar-preview', 'avatar-file', 'save-profile-btn', 'my-handle',
+        'hud-p1-avatar', 'hud-p2-avatar',
         'player-id', 'copy-player-id-btn', 'add-friend-form', 'friend-player-id',
         'friends-status', 'friend-requests', 'friend-list',
         'connection-status', 'your-room-code', 'room-code', 'room-display',
@@ -245,7 +266,7 @@ function init() {
         'rematch-btn', 'new-opponent-btn', 'menu-btn', 'main-music', 'mode-note',
         'random-match-btn', 'create-room-btn', 'join-code-btn',
         'admin-panel', 'admin-stats', 'admin-find-form', 'admin-find-input', 'admin-status',
-        'admin-found', 'admin-banned', 'admin-players'
+        'admin-found', 'admin-banned', 'admin-players', 'user-badge-tag', 'admin-tag-toggle', 'admin-tag-name'
     ].forEach(id => {
         ui[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
     });
@@ -287,9 +308,17 @@ function loadImage(path) {
 
 function showScreen(name) {
     ui.profileScreen.hidden = name !== 'profile';
+    ui.nameScreen.hidden = name !== 'name';
     ui.menuScreen.hidden = name !== 'menu';
     ui.gameScreen.hidden = name !== 'game';
     ui.userBadge.hidden = name === 'game';
+}
+
+function currentScreen() {
+    if (!ui.gameScreen.hidden) return 'game';
+    if (!ui.menuScreen.hidden) return 'menu';
+    if (!ui.nameScreen.hidden) return 'name';
+    return 'profile';
 }
 
 /* =====================================================================
@@ -334,7 +363,7 @@ function loadName() {
     return 'Player';
 }
 
-function saveName(name) {
+function saveName(name, handle) {
     try {
         localStorage.setItem(NAME_KEY, name);
         const storedAccount = localStorage.getItem(ACCOUNT_KEY);
@@ -342,15 +371,83 @@ function saveName(name) {
             ? JSON.parse(storedAccount)
             : {};
         account.username = name;
-        account.handle = usernameFromName(name);
+        account.handle = handle || '';
         localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
     } catch (e) { /* storage blocked */ }
 }
 
-async function saveUsernameProfile(user, name) {
-    const username = usernameFromName(name);
+/* ---------- Profile pictures ---------- */
+
+function isValidAvatar(value) {
+    return typeof value === 'string' && value.length <= AVATAR_MAX && AVATAR_PATTERN.test(value);
+}
+
+function avatarSrc(value) {
+    return isValidAvatar(value) ? value : DEFAULT_AVATAR;
+}
+
+function loadLocalAvatar() {
+    try {
+        const saved = localStorage.getItem(AVATAR_KEY);
+        return isValidAvatar(saved) ? saved : '';
+    } catch (e) { return ''; }
+}
+
+function saveLocalAvatar(value) {
+    try {
+        if (value) localStorage.setItem(AVATAR_KEY, value);
+        else localStorage.removeItem(AVATAR_KEY);
+    } catch (e) { /* storage blocked or full */ }
+}
+
+// Shrink any picture to a small square (cropped from the middle) so it's quick to share
+function imageToAvatar(img) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = AVATAR_SIZE;
+    const c = canvas.getContext('2d');
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    const side = Math.min(w, h);
+    c.imageSmoothingEnabled = side >= AVATAR_SIZE; // keep tiny pixel art crisp
+    c.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
+    for (const [type, quality] of [['image/webp', 0.85], ['image/png'], ['image/jpeg', 0.8], ['image/jpeg', 0.5]]) {
+        const data = canvas.toDataURL(type, quality);
+        if (isValidAvatar(data)) return data;
+    }
+    throw new Error('That picture could not be used. Try a different one.');
+}
+
+function fileToAvatar(file) {
+    return new Promise((resolve, reject) => {
+        if (!file || !/^image\//.test(file.type)) return reject(new Error('Pick an image file.'));
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            URL.revokeObjectURL(url);
+            try { resolve(imageToAvatar(img)); } catch (error) { reject(error); }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(url);
+            reject(new Error('That picture could not be opened.'));
+        };
+        img.src = url;
+    });
+}
+
+function updateBadge() {
+    ui.userBadgeImg.src = avatarSrc(myAvatar);
+    ui.userBadgeName.textContent = myHandle ? `@${myHandle}` : (myName || 'Player');
+    const myTag = signedInUser && staffTags[signedInUser.uid];
+    ui.userBadgeTag.hidden = !myTag;
+    ui.userBadgeTag.textContent = myTag || '';
+    ui.userBadgeTag.dataset.tag = myTag || '';
+    ui.myHandle.textContent = myHandle ? `@${myHandle}` : '-';
+}
+
+async function saveUsernameProfile(user, name, chosenUsername) {
+    const username = chosenUsername || usernameFromName(name);
     if (!USERNAME_PATTERN.test(username)) {
-        throw new Error('Your name must produce an @name with 3-16 letters, numbers, or underscores.');
+        throw new Error('Your @name must be 3-16 letters, numbers, or underscores.');
     }
 
     const profileRef = ref(database, `users/${user.uid}/profile`);
@@ -436,9 +533,11 @@ async function saveUsernameProfile(user, name) {
 
     profileData = profile;
     myName = name;
+    myHandle = username;
     ui.usernameInput.value = name;
-    ui.userBadgeName.textContent = `@${username}`;
-    saveName(name);
+    ui.handleInput.value = username;
+    updateBadge();
+    saveName(name, username);
 
     if (user.displayName !== name) {
         try {
@@ -451,7 +550,7 @@ async function saveUsernameProfile(user, name) {
     }
 
     setUsernameStatus(
-        reservationWarning || `Your unique @${username} is saved.`,
+        reservationWarning || `Saved! Your @name is @${username}.`,
         reservationWarning ? 'error' : 'success'
     );
     return profile;
@@ -459,27 +558,19 @@ async function saveUsernameProfile(user, name) {
 
 function setupProfile() {
     myName = loadName();
+    myAvatar = loadLocalAvatar();
     ui.usernameInput.value = myName;
-    ui.userBadgeName.textContent = `@${usernameFromName(myName) || 'player'}`;
+    updateBadge();
 
+    // --- Bird screen: just pick a bird ---
     const cards = document.querySelectorAll('.character-card');
-    const updateConfirm = () => {
-        const name = cleanName(ui.usernameInput.value);
-        const username = usernameFromName(name);
-        ui.usernamePreview.textContent = USERNAME_PATTERN.test(username)
-            ? `Proposed @name: @${username}`
-            : 'Use a name that creates a 3-16 character @name.';
-        ui.confirmCharacterBtn.disabled = !selectedCharacter || !name ||
-            !USERNAME_PATTERN.test(username);
-    };
-
     cards.forEach(card => {
         card.addEventListener('click', () => {
             cards.forEach(c => c.classList.remove('selected'));
             card.classList.add('selected');
             selectedCharacter = card.dataset.character;
             try { localStorage.setItem(BIRD_KEY, selectedCharacter); } catch (e) { /* storage blocked */ }
-            updateConfirm();
+            ui.confirmCharacterBtn.disabled = false;
         });
     });
 
@@ -489,48 +580,182 @@ function setupProfile() {
     const startCard = [...cards].find(c => c.dataset.character === savedBird) || cards[0];
     if (startCard) startCard.click();
 
-    ui.usernameInput.addEventListener('input', () => {
-        const name = cleanName(ui.usernameInput.value);
-        const username = usernameFromName(name);
-        if (username) ui.userBadgeName.textContent = `@${username}`;
-        setUsernameStatus('', '');
-        updateConfirm();
-    });
-    ui.usernameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !ui.confirmCharacterBtn.disabled) ui.confirmCharacterBtn.click();
+    ui.confirmCharacterBtn.addEventListener('click', () => {
+        if (!selectedCharacter) return;
+        showScreen('menu');
+        ui.mainMusic.play().catch(() => {});
     });
 
-    ui.confirmCharacterBtn.addEventListener('click', async () => {
-        const name = cleanName(ui.usernameInput.value);
-        if (!selectedCharacter || !USERNAME_PATTERN.test(usernameFromName(name))) return;
-        ui.confirmCharacterBtn.disabled = true;
+    // --- Profile screen: opens when you press your name in the corner ---
+    ui.userBadge.addEventListener('click', openProfileScreen);
+    document.getElementById('close-profile-btn').addEventListener('click', closeProfileScreen);
+    ui.saveProfileBtn.addEventListener('click', saveProfile);
+
+    ui.usernameInput.addEventListener('input', () => { setUsernameStatus('', ''); updateProfileForm(); });
+    ui.handleInput.addEventListener('input', () => {
+        // @names are lowercase letters, numbers and underscores
+        const cleaned = ui.handleInput.value.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '');
+        if (cleaned !== ui.handleInput.value) ui.handleInput.value = cleaned;
+        setUsernameStatus('', '');
+        updateProfileForm();
+    });
+    [ui.usernameInput, ui.handleInput].forEach(input => input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !ui.saveProfileBtn.disabled) saveProfile();
+        if (e.key === 'Escape') closeProfileScreen();
+    }));
+
+    ui.avatarFile.addEventListener('change', async () => {
+        const file = ui.avatarFile.files[0];
+        ui.avatarFile.value = '';
+        if (!file) return;
         try {
-            if (signedInUser) {
-                await profileInitialization;
-                await saveUsernameProfile(signedInUser, name);
-            } else {
-                myName = name;
-                ui.userBadgeName.textContent = `@${usernameFromName(name)}`;
-                saveName(name);
-                setUsernameStatus('Sign in to reserve your unique @name.', 'info');
-            }
-            showScreen('menu');
-            ui.mainMusic.play().catch(() => {});
+            setPendingAvatar(await fileToAvatar(file));
+            setUsernameStatus('Press Save to keep this picture.', 'info');
         } catch (error) {
-            setUsernameStatus(usernameSaveErrorMessage(error), 'error');
-        } finally {
-            updateConfirm();
+            setUsernameStatus(error.message, 'error');
         }
     });
-
-    ui.userBadge.addEventListener('click', () => {
-        if (!ui.gameScreen.hidden) return;
-        backToProfile();
-        ui.usernameInput.focus();
-        ui.usernameInput.select();
+    document.getElementById('avatar-remove-btn').addEventListener('click', () => {
+        setPendingAvatar('');
+        setUsernameStatus('Press Save to remove your picture.', 'info');
     });
+    document.querySelectorAll('.avatar-preset').forEach(button => {
+        button.addEventListener('click', () => {
+            try {
+                setPendingAvatar(imageToAvatar(button.querySelector('img')));
+                setUsernameStatus('Press Save to keep this picture.', 'info');
+            } catch (error) {
+                setUsernameStatus(error.message, 'error');
+            }
+        });
+    });
+}
 
-    updateConfirm();
+function openProfileScreen() {
+    const screen = currentScreen();
+    if (screen === 'game' || screen === 'name') return;
+    screenBeforeProfile = screen;
+    pendingAvatar = null;
+    ui.avatarPreview.src = avatarSrc(myAvatar);
+    ui.usernameInput.value = myName;
+    ui.handleInput.value = myHandle;
+    setUsernameStatus('', '');
+    showScreen('name');
+    updateProfileForm();
+    ui.usernameInput.focus();
+}
+
+function closeProfileScreen() {
+    if (currentScreen() !== 'name') return;
+    pendingAvatar = null;
+    showScreen(screenBeforeProfile);
+}
+
+function setPendingAvatar(value) {
+    pendingAvatar = value;
+    ui.avatarPreview.src = avatarSrc(value);
+    updateProfileForm();
+}
+
+// Check the form and, for accounts, whether the @name is free (live, as you type)
+function updateProfileForm() {
+    const name = cleanName(ui.usernameInput.value);
+    const handle = ui.handleInput.value;
+    const showHandle = (message, type) => {
+        ui.usernamePreview.textContent = message;
+        ui.usernamePreview.dataset.type = type || '';
+    };
+    clearTimeout(handleCheckTimer);
+
+    if (!signedInUser) {
+        ui.handleInput.disabled = true;
+        ui.handleInput.placeholder = 'sign in to get one';
+        showHandle('Guests don\'t get an @name. Sign in to get one.', '');
+        ui.saveProfileBtn.disabled = !name;
+        return;
+    }
+    ui.handleInput.disabled = false;
+    ui.handleInput.placeholder = 'yourname';
+
+    if (!USERNAME_PATTERN.test(handle)) {
+        showHandle('Your @name needs 3-16 letters, numbers or underscores.', 'error');
+        ui.saveProfileBtn.disabled = true;
+        return;
+    }
+    if (handle === myHandle) {
+        showHandle(`@${handle} is yours.`, 'success');
+        ui.saveProfileBtn.disabled = !name;
+        return;
+    }
+
+    ui.saveProfileBtn.disabled = true;
+    showHandle(`Checking @${handle}...`, '');
+    handleCheckTimer = setTimeout(async () => {
+        try {
+            const owner = (await get(ref(database, `usernames/${handle}`))).val();
+            if (ui.handleInput.value !== handle) return; // they kept typing
+            if (owner && owner !== signedInUser.uid) {
+                showHandle(`@${handle} is taken. Try another one.`, 'error');
+                ui.saveProfileBtn.disabled = true;
+            } else {
+                showHandle(`@${handle} is available!`, 'success');
+                ui.saveProfileBtn.disabled = !cleanName(ui.usernameInput.value);
+            }
+        } catch (error) {
+            showHandle(usernameSaveErrorMessage(error), 'error');
+        }
+    }, 350);
+}
+
+async function saveProfile() {
+    const name = cleanName(ui.usernameInput.value);
+    if (!name) return;
+    ui.saveProfileBtn.disabled = true;
+    setUsernameStatus('Saving...', 'info');
+    try {
+        if (signedInUser) {
+            await profileInitialization;
+            if (name !== myName || ui.handleInput.value !== myHandle) {
+                await saveUsernameProfile(signedInUser, name, ui.handleInput.value);
+            }
+            if (pendingAvatar !== null) {
+                await set(ref(database, `users/${signedInUser.uid}/avatar`), pendingAvatar || null);
+            }
+        } else {
+            myName = name;
+            saveName(name, '');
+        }
+        if (pendingAvatar !== null) {
+            myAvatar = pendingAvatar;
+            saveLocalAvatar(myAvatar);
+            pendingAvatar = null;
+        }
+        updateBadge();
+        setUsernameStatus('Saved!', 'success');
+        setTimeout(() => { if (currentScreen() === 'name') closeProfileScreen(); }, 600);
+    } catch (error) {
+        setUsernameStatus(usernameSaveErrorMessage(error), 'error');
+    } finally {
+        updateProfileForm();
+    }
+}
+
+// New account: use an @name made from their name, adding numbers if it's taken
+async function claimStartingUsername(user, name) {
+    let base = usernameFromName(name);
+    if (!USERNAME_PATTERN.test(base)) base = 'player';
+    base = base.slice(0, 11);
+    const tries = [base];
+    for (let i = 0; i < 6; i++) tries.push(`${base}${Math.floor(1000 + Math.random() * 9000)}`);
+    for (const username of tries) {
+        if (!USERNAME_PATTERN.test(username)) continue;
+        try {
+            return await saveUsernameProfile(user, name, username);
+        } catch (error) {
+            if (!/already taken/.test(error.message)) throw error;
+        }
+    }
+    throw new Error('Could not find a free @name. Open your profile to pick one.');
 }
 
 function setupFriends() {
@@ -546,6 +771,7 @@ async function handleAuthState(user) {
     friendRefs.forEach(path => off(ref(database, path)));
     friendRefs = [];
     signedInUser = user;
+    staffTags = {};
     profileData = null;
     profileInitialization = Promise.resolve();
     currentFriends = {};
@@ -559,7 +785,9 @@ async function handleAuthState(user) {
     ui.playerId.textContent = user ? 'Loading...' : 'Sign in to load';
     ui.copyPlayerIdBtn.disabled = true;
     if (!user) {
-        setUsernameStatus('Sign in to reserve your unique @name.', 'info');
+        myHandle = '';
+        updateBadge();
+        setUsernameStatus('', '');
         showFriendsMessage('Sign in with your account to use friends.', 'error');
         return;
     }
@@ -569,12 +797,24 @@ async function handleAuthState(user) {
         const profileSnapshot = await get(profileRef);
         if (signedInUser !== user) return;
         const existing = profileSnapshot.val();
-        let name = cleanName(existing && (existing.name || existing.username) ||
+        const name = cleanName(existing && (existing.name || existing.username) ||
             user.displayName || user.email || loadName()) || `Player_${user.uid.slice(0, 8)}`;
-        if (!USERNAME_PATTERN.test(usernameFromName(name))) {
-            name = `Player_${user.uid.slice(0, 8)}`;
+        if (existing && USERNAME_PATTERN.test(existing.username || '')) {
+            await saveUsernameProfile(user, name, existing.username);
+        } else {
+            await claimStartingUsername(user, name);
         }
-        await saveUsernameProfile(user, name);
+        // Profile picture saved on this account
+        try {
+            const avatar = (await get(ref(database, `users/${user.uid}/avatar`))).val();
+            if (signedInUser === user) {
+                myAvatar = isValidAvatar(avatar) ? avatar : '';
+                saveLocalAvatar(myAvatar);
+                updateBadge();
+            }
+        } catch (error) {
+            console.error('Could not load profile picture:', error);
+        }
     })();
 
     try {
@@ -597,7 +837,8 @@ async function handleAuthState(user) {
         const friendsPath = `users/${user.uid}/friends`;
         const requestsPath = `friendRequests/${user.uid}`;
         const bannedPath = `banned/${user.uid}`;
-        friendRefs = [friendsPath, requestsPath, bannedPath];
+        friendRefs = [friendsPath, requestsPath, bannedPath, 'staffTags'];
+        listenForStaffTags(user);
         onValue(ref(database, bannedPath), (snapshot) => {
             isBanned = snapshot.exists();
             updateModeNote(signedInUser);
@@ -755,18 +996,32 @@ function renderFriends() {
             }
         }));
         ui.friendList.appendChild(row);
-        try {
-            const profileSnapshot = await get(ref(database, `users/${friendUid}/profile`));
-            const profile = profileSnapshot.val() || {};
-            label.textContent = `${profile.name || 'Player'} `;
-            const handle = document.createElement('code');
-            handle.textContent = `@${profile.username || 'unknown'}`;
-            label.appendChild(handle);
-        } catch (error) {
-            label.textContent = 'Could not load friend profile.';
-            showFriendDatabaseError(error);
-        }
+        fillPlayerLabel(row, label, friendUid);
     });
+}
+
+// Show a player's picture, name and @name in a list row
+async function fillPlayerLabel(row, label, uid) {
+    try {
+        const [profileSnapshot, avatarSnapshot] = await Promise.all([
+            get(ref(database, `users/${uid}/profile`)),
+            get(ref(database, `users/${uid}/avatar`))
+        ]);
+        if (!row.isConnected) return;
+        const profile = profileSnapshot.val() || {};
+        const img = document.createElement('img');
+        img.className = 'mini-avatar';
+        img.alt = '';
+        img.src = avatarSrc(avatarSnapshot.val());
+        const name = document.createElement('span');
+        name.textContent = profile.name || 'Player';
+        const handle = document.createElement('code');
+        handle.textContent = `@${profile.username || 'unknown'}`;
+        label.replaceChildren(img, name, ...[makeStaffTag(uid)].filter(Boolean), handle);
+    } catch (error) {
+        label.textContent = 'Could not load player.';
+        showFriendDatabaseError(error);
+    }
 }
 
 function makeFriendEntry(uid) {
@@ -775,14 +1030,8 @@ function makeFriendEntry(uid) {
     const label = document.createElement('span');
     label.textContent = 'Loading player...';
     row.appendChild(label);
-    get(ref(database, `users/${uid}/profile`)).then(snapshot => {
-        if (!row.isConnected) return;
-        const profile = snapshot.val() || {};
-        label.textContent = `${profile.name || 'Player'} `;
-        const handle = document.createElement('code');
-        handle.textContent = `@${profile.username || 'unknown'}`;
-        label.appendChild(handle);
-    }).catch(showFriendDatabaseError);
+    // Wait until the row is on the page, then load the player
+    setTimeout(() => fillPlayerLabel(row, label, uid), 0);
     return row;
 }
 
@@ -806,6 +1055,7 @@ function showFriendDatabaseError(error) {
 }
 
 function backToProfile() {
+    closeProfileScreen();
     randomMatchActive = false;
     closeNetwork();
     resetLobbyUi();
@@ -991,8 +1241,39 @@ function updateModeNote(user) {
    database rules only let that account read all players or ban anyone.
    ===================================================================== */
 
+function staffRole(user = signedInUser) {
+    if (!user || !user.emailVerified) return null;
+    return STAFF[String(user.email || '').toLowerCase()] || null;
+}
+
 function isAdmin(user = signedInUser) {
-    return !!user && user.emailVerified && String(user.email || '').toLowerCase() === ADMIN_EMAIL;
+    return !!staffRole(user);
+}
+
+// A small "Owner" / "CoOwner" pill, or null if this player has no tag showing
+function makeStaffTag(uid) {
+    const tag = uid && staffTags[uid];
+    if (tag !== 'Owner' && tag !== 'CoOwner') return null;
+    const pill = document.createElement('span');
+    pill.className = 'staff-tag';
+    pill.dataset.tag = tag;
+    pill.textContent = tag;
+    return pill;
+}
+
+function setNameWithTag(el, name, uid) {
+    const tag = makeStaffTag(uid);
+    el.replaceChildren(document.createTextNode(name), ...(tag ? [tag] : []));
+}
+
+function listenForStaffTags(user) {
+    onValue(ref(database, 'staffTags'), (snapshot) => {
+        if (signedInUser !== user) return;
+        staffTags = snapshot.val() || {};
+        updateBadge();
+        if (match.phase !== 'idle') updateHud();
+        if (ui.adminTagToggle) ui.adminTagToggle.checked = !!staffTags[user.uid];
+    }, (error) => console.error('Could not load staff tags:', error));
 }
 
 function setupAdminPanel() {
@@ -1005,11 +1286,27 @@ function setupAdminPanel() {
     });
     document.getElementById('admin-close-btn').addEventListener('click', closeAdminPanel);
     ui.adminFindForm.addEventListener('submit', adminFindPlayer);
+
+    // Turn your own Owner / CoOwner tag on or off
+    ui.adminTagToggle.addEventListener('change', async () => {
+        const role = staffRole();
+        if (!role) return;
+        const on = ui.adminTagToggle.checked;
+        try {
+            await set(ref(database, `staffTags/${signedInUser.uid}`), on ? role : null);
+            showAdminMessage(on ? `Your ${role} tag is showing.` : `Your ${role} tag is hidden.`, 'success');
+        } catch (error) {
+            ui.adminTagToggle.checked = !on;
+            showAdminMessage(`Could not change your tag: ${error.message}. Publish the database rules.`, 'error');
+        }
+    });
 }
 
 function openAdminPanel() {
     if (!isAdmin()) return;
     ui.adminPanel.hidden = false;
+    ui.adminTagName.textContent = staffRole();
+    ui.adminTagToggle.checked = !!staffTags[signedInUser.uid];
     adminRefs.forEach(path => off(ref(database, path)));
     adminRefs = ['users', 'banned'];
     let users = {};
@@ -1043,6 +1340,14 @@ function renderAdminLists(users, banned) {
     ui.adminBanned.replaceChildren(...bannedUids.sort(byName).map(uid => makeAdminRow(uid, users[uid], true)));
 }
 
+function adminAvatar(user) {
+    const img = document.createElement('img');
+    img.className = 'mini-avatar';
+    img.alt = '';
+    img.src = avatarSrc(user && user.avatar);
+    return img;
+}
+
 function adminLabel(user) {
     const profile = (user && user.profile) || {};
     return `${profile.name || 'Player'} @${profile.username || 'unknown'}`;
@@ -1052,11 +1357,25 @@ function makeAdminRow(uid, user, banned) {
     const row = document.createElement('li');
     row.className = 'admin-row' + (banned ? ' is-banned' : '');
     const label = document.createElement('span');
-    label.textContent = adminLabel(user) + (banned ? ' (banned)' : '') + ' ';
+    const text = document.createElement('span');
+    text.textContent = adminLabel(user) + (banned ? ' (banned)' : '');
     const code = document.createElement('code');
     code.textContent = (user && user.friendCode) || uid.slice(0, 8);
-    label.appendChild(code);
+    label.append(adminAvatar(user), text, ...[makeStaffTag(uid)].filter(Boolean), code);
     row.appendChild(label);
+
+    // Take down a bad profile picture
+    if (user && isValidAvatar(user.avatar) && uid !== signedInUser.uid) {
+        row.appendChild(makeFriendAction('Remove pic', async () => {
+            if (!confirm(`Remove ${adminLabel(user)}'s profile picture?`)) return;
+            try {
+                await set(ref(database, `users/${uid}/avatar`), null);
+                showAdminMessage(`Removed ${adminLabel(user)}'s picture.`, 'success');
+            } catch (error) {
+                showAdminMessage(`Could not remove the picture: ${error.message}`, 'error');
+            }
+        }));
+    }
 
     if (uid !== signedInUser.uid) {
         row.appendChild(makeFriendAction(banned ? 'Unban' : 'Ban', async () => {
@@ -1143,7 +1462,8 @@ function handleConnection(conn) {
             name: myName,
             character: selectedCharacter || 'chicken',
             account: !!signedInUser,
-            uid: signedInUser ? signedInUser.uid : null
+            uid: signedInUser ? signedInUser.uid : null,
+            avatar: isValidAvatar(myAvatar) ? myAvatar : ''
         });
     });
 
@@ -1237,6 +1557,7 @@ async function confirmOpponentAccount() {
             return;
         }
         peerInfo.verified = true;
+        opponentUid = peerInfo.uid; // proven, so their tag can be trusted
         clearTimeout(peerInfo.proofTimer);
         maybeBeginMatch();
     } catch (error) {
@@ -1293,6 +1614,8 @@ function handleNetworkData(data) {
     switch (data.type) {
         case 'hello': {
             opponentName = cleanName(data.name) || 'Opponent';
+            opponentUid = null;
+            opponentAvatar = isValidAvatar(data.avatar) ? data.avatar : '';
             opponent.character = BIRDS[data.character] ? data.character : 'chicken';
             me().character = selectedCharacter || 'chicken';
             matchNo = 0;
@@ -1539,8 +1862,10 @@ function resetLobbyUi() {
 function updateHud() {
     const p1Name = nameOf('p1');
     const p2Name = nameOf('p2');
-    ui.hudP1Name.textContent = p1Name;
-    ui.hudP2Name.textContent = p2Name;
+    setNameWithTag(ui.hudP1Name, p1Name, uidOf('p1'));
+    setNameWithTag(ui.hudP2Name, p2Name, uidOf('p2'));
+    ui.hudP1Avatar.src = avatarSrc(isHost ? myAvatar : opponentAvatar);
+    ui.hudP2Avatar.src = avatarSrc(isHost ? opponentAvatar : myAvatar);
     ui.hudP1Name.classList.toggle('me', isHost);
     ui.hudP2Name.classList.toggle('me', !isHost);
     ui.hudRound.textContent = `Round ${match.round}`;
@@ -2033,8 +2358,8 @@ function draw(now) {
 
     drawClouds();
     drawGround();
-    drawBird(player1, nameOf('p1'), isHost);
-    drawBird(player2, nameOf('p2'), !isHost);
+    drawBird(player1, nameOf('p1'), isHost, staffTags[uidOf('p1')]);
+    drawBird(player2, nameOf('p2'), !isHost, staffTags[uidOf('p2')]);
     drawBanner(now);
 }
 
@@ -2076,7 +2401,7 @@ function drawGround() {
     }
 }
 
-function drawBird(player, name, isMe) {
+function drawBird(player, name, isMe, tag) {
     const { x, y, character, facing, attacking, blocking, health } = player;
     const bird = BIRDS[character] || BIRDS.chicken;
     const frames = sprites[character] || sprites.chicken;
@@ -2141,6 +2466,14 @@ function drawBird(player, name, isMe) {
     ctx.fillStyle = isMe ? '#ffd23f' : '#ffffff';
     ctx.strokeText(name, x + PLAYER_SIZE / 2, y - 14);
     ctx.fillText(name, x + PLAYER_SIZE / 2, y - 14);
+
+    // Owner / CoOwner tag above the name
+    if (TAG_COLORS[tag]) {
+        ctx.font = 'bold 11px Arial';
+        ctx.fillStyle = TAG_COLORS[tag];
+        ctx.strokeText(tag, x + PLAYER_SIZE / 2, y - 29);
+        ctx.fillText(tag, x + PLAYER_SIZE / 2, y - 29);
+    }
 
     // Health bar
     const barY = y - 10;
