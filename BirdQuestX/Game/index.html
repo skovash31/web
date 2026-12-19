@@ -28,9 +28,17 @@
         <p id="username-status" class="username-status" role="status" aria-live="polite"></p>
 
         <div class="character-grid">
-            <button type="button" class="character-card" data-character="chicken">
+            <button type="button" class="character-card pixel-art" data-character="chicken">
                 <img src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="">
                 <span>Chicken</span>
+            </button>
+            <button type="button" class="character-card pixel-art" data-character="rooster">
+                <img src="../BQX assets/Game Assets/Birds/Rooster/Rooster Idle.png" alt="">
+                <span>Rooster</span>
+            </button>
+            <button type="button" class="character-card" data-character="quail">
+                <img src="../BQX assets/Game Assets/Birds/Quail/Quail Idle.png" alt="">
+                <span>Quail</span>
             </button>
         </div>
 
@@ -42,6 +50,7 @@
     <section id="menu-screen" class="screen panel" hidden>
         <h1 class="panel-title">Multiplayer Battle</h1>
         <p class="panel-subtitle">Best of 3 rounds</p>
+        <p id="mode-note" class="mode-note">Checking your account...</p>
 
         <div class="menu-options">
             <div class="option-card">
@@ -63,11 +72,11 @@
 
         <section class="friends-card" aria-labelledby="friends-title">
             <h2 id="friends-title">Friends</h2>
-            <p class="player-id-line">Your Player ID: <code id="player-id">Sign in to load</code>
+            <p class="player-id-line">Your Friend Code: <code id="player-id" class="friend-code">Sign in to load</code>
                 <button id="copy-player-id-btn" class="btn btn-small" type="button" disabled>Copy</button>
             </p>
             <form id="add-friend-form" class="join-row">
-                <input type="text" id="friend-player-id" placeholder="FRIEND PLAYER ID" autocomplete="off" spellcheck="false" required>
+                <input type="text" id="friend-player-id" placeholder="CODE OR @NAME" maxlength="40" autocomplete="off" spellcheck="false" required>
                 <button class="btn" type="submit">Add</button>
             </form>
             <p id="friends-status" class="friends-status" role="status" aria-live="polite"></p>
@@ -136,6 +145,31 @@
             <button id="block-btn" class="control-btn block-btn">🛡</button>
         </div>
     </section>
+
+    <!-- Admin panel: only opens for the admin account (press \) -->
+    <div id="admin-panel" class="admin-panel" role="dialog" aria-labelledby="admin-title" hidden>
+        <div class="admin-card">
+            <div class="admin-header">
+                <h2 id="admin-title">Admin Panel</h2>
+                <button id="admin-close-btn" class="btn btn-small" type="button" aria-label="Close admin panel">✕</button>
+            </div>
+            <p id="admin-stats" class="admin-stats">Loading...</p>
+
+            <form id="admin-find-form" class="join-row">
+                <input type="text" id="admin-find-input" placeholder="CODE OR @NAME" maxlength="40" autocomplete="off" spellcheck="false" required>
+                <button class="btn" type="submit">Find</button>
+            </form>
+            <p id="admin-status" class="friends-status" role="status" aria-live="polite"></p>
+            <ul id="admin-found" class="admin-list"></ul>
+
+            <h3>Banned players</h3>
+            <ul id="admin-banned" class="admin-list"></ul>
+
+            <h3>All players</h3>
+            <ul id="admin-players" class="admin-list admin-scroll"></ul>
+            <p class="admin-hint">Press \ to close</p>
+        </div>
+    </div>
 
     <audio id="main-music" src="../BQX assets/music/Pixel Feathers.mp3" loop></audio>
 

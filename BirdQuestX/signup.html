@@ -39,6 +39,8 @@
   .error { margin: 0; min-height: 18px; font-size: 13px; color: #ff8a8a; text-align: center; }
   .divider { margin: 22px 0; text-align: center; font-size: 13px; opacity: .6; }
   .google { background: transparent; color: var(--field); border: 1px solid #5a5c5c; font-weight: 500; }
+  .guest { margin-top: 12px; background: transparent; color: #fff; border: 1px dashed #8a8c8c; font-weight: 500; }
+  .guest-note { margin: 8px 0 0; font-size: 12px; text-align: center; opacity: .6; }
   .login { margin: 24px 0 0; font-size: 13px; text-align: center; opacity: .85; }
   a { color: var(--field); }
   input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--field); outline-offset: 2px; }
@@ -57,6 +59,8 @@
     </form>
     <p class="divider">or</p>
     <button class="google" id="googleBtn" type="button">Sign up with Google</button>
+    <button class="guest" id="guestBtn" type="button">Play without an account</button>
+    <p class="guest-note">Guests can only play other guests.</p>
     <p class="login">Already have an account? <a href="index.html">Log in</a></p>
   </main>
 
@@ -71,6 +75,7 @@
 
     function rememberAccount(user, userName) {
       const username = userName || 'Player';
+      localStorage.removeItem('birdQuestXGuest');
       localStorage.setItem('birdQuestXAccount', JSON.stringify({
         username,
         playerId: user.uid,
@@ -116,6 +121,12 @@
       } catch (err) {
         showError(err.message.replace("Firebase: ", ""));
       }
+    });
+
+    // Play without an account: guests can only be matched with other guests
+    document.getElementById("guestBtn").addEventListener("click", () => {
+      localStorage.setItem('birdQuestXGuest', '1');
+      location.href = "Game/index.html";
     });
   </script>
 </body>

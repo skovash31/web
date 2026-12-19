@@ -132,7 +132,15 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
     }
   }
 
-  if (!hasAccount()) {
+  let isGuest = false;
+  try { isGuest = localStorage.getItem('birdQuestXGuest') === '1'; } catch (error) { /* storage blocked */ }
+
+  if (!hasAccount() && isGuest) {
+    // Playing without an account: guests can only play other guests
+    accountNote.textContent = 'Playing as a guest (guests only play guests)';
+    accountNote.style.display = 'block';
+    playBtn.href = 'Game/index.html';
+  } else if (!hasAccount()) {
     accountNote.style.display = 'block';
     playBtn.href = 'index.html';
   } else {

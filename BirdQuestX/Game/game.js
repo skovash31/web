@@ -51,6 +51,23 @@ const ATTACK_COOLDOWN = 450;   // ms before you can attack again
 const BLOCK_DAMAGE_MULTIPLIER = 0.25;
 const MAX_HEALTH = 100;
 
+// The game runs at a fixed 60 steps per second on every screen, so a 144Hz
+// monitor doesn't make your bird faster, and each game can check the other's moves.
+const STEP_MS = 1000 / 60;
+const MAX_STEPS_PER_FRAME = 5;      // after the tab sleeps, don't fast-forward
+const STATE_SEND_EVERY = 2;         // send our position 30 times a second
+const ATTACK_TICKS = Math.round(ATTACK_DURATION / STEP_MS);
+const COOLDOWN_TICKS = Math.round(ATTACK_COOLDOWN / STEP_MS);
+
+// Anti-cheat: each game checks everything the other one says.
+// Impossible moves give "strikes"; too many strikes ends the match.
+const STRIKE_LIMIT = 8;
+const STRIKE_DECAY_TICKS = 240;     // forgive one strike every 4 seconds
+const HISTORY_TICKS = 60;           // remember our last second of positions (lag allowance)
+const MAX_JUMP_RISE = (JUMP_FORCE * JUMP_FORCE) / (2 * GRAVITY) + 20;
+const HIT_REPLY_TIMEOUT = 3000;     // a hit must be answered within this many ms
+const ROUND_END_TIMEOUT = 3000;     // host must call a K.O. within this many ms
+
 // Match: best of 3 rounds
 const ROUNDS_TO_WIN = 2;
 const ROUND_INTRO_TIME = 1500;  // "Round 2 ... Fight!" freeze
@@ -61,7 +78,13 @@ const MATCH_OVER_DELAY = 1200;  // K.O. screen before the results popup
 const ROOM_CODE_LENGTH = 4;
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I, avoids mix-ups
 const ROOM_ID_PREFIX = 'bqx-';
-const PUBLIC_ROOM_PREFIX = 'bqx-public-';
+const PUBLIC_ROOM_PREFIX = 'bqx-public-'; // random matches for players with accounts
+const GUEST_ROOM_PREFIX = 'bqx-guest-';   // random matches for guests (no account)
+const PROOF_TIMEOUT = 8000;               // ms to prove you really have an account
+
+// The admin account. The database rules check this same email, so editing this
+// file can open the panel but can't make its buttons work for anyone else.
+const ADMIN_EMAIL = 'gabrielkovash7@gmail.com';
 const PUBLIC_ROOM_SLOTS = 10;
 const JOIN_TIMEOUT = 6000;
 
@@ -70,8 +93,35 @@ const ACCOUNT_KEY = 'birdQuestXAccount';
 const NAME_KEY = 'birdQuestXName';
 const NAME_MAX = 16;
 const USERNAME_PATTERN = /^[a-z0-9_]{3,16}$/;
+const FRIEND_CODE_LENGTH = 6;
+const FRIEND_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/; // same letters as room codes: no 0/O/1/I
 
 const ASSETS = '../BQX assets/';
+const BIRD_KEY = 'birdQuestXBird';
+
+// Every playable bird. All the art faces LEFT; the game flips it to face right.
+// "fly" frames play in a loop while the bird is in the air.
+const BIRDS = {
+    chicken: {
+        name: 'Chicken',
+        idle: 'Game Assets/Birds/Chicken/Chicken Idle.png',
+        fly: ['Game Assets/Birds/Chicken/Chicken Fly 1.png', 'Game Assets/Birds/Chicken/Chicken Fly 2.png'],
+        pixelArt: true
+    },
+    rooster: {
+        name: 'Rooster',
+        idle: 'Game Assets/Birds/Rooster/Rooster Idle.png',
+        fly: [],
+        pixelArt: true
+    },
+    quail: {
+        name: 'Quail',
+        idle: 'Game Assets/Birds/Quail/Quail Idle.png',
+        fly: [],
+        pixelArt: false
+    }
+};
+const FLY_FRAME_TICKS = 6; // switch flying frame 10 times a second
 
 /* =====================================================================
    State
@@ -97,8 +147,35 @@ let profileInitialization = Promise.resolve();
 let friendRefs = [];
 let currentFriends = {};
 let incomingFriendRequests = {};
+let myFriendCode = '';
+let authKnown = false;    // true once Firebase has told us if we're signed in
+let isBanned = false;
+let adminRefs = [];
+
+// Who's on the other end of the connection, before the match starts
+const peerInfo = { hello: false, verified: false, uid: null, challenge: null, proofTimer: null };
 
 let loopRunning = false;
+let simTick = 0;          // fixed steps since the match started
+let stepAccumulator = 0;
+let lastFrameTime = 0;
+let matchNo = 0;          // counts matches on this connection so old messages are ignored
+
+// What we know about the opponent, used to spot impossible moves
+const guard = {
+    strikes: 0,
+    tickBase: null,       // their first step number + when we got it (speed hack check)
+    recvBase: 0,
+    last: { tick: null, x: 0, y: 0 },
+    rise: 0,              // how far they've risen since last standing on something
+    swing: 0,             // their attack counter and the step it started on
+    swingTick: -9999,
+    hitSwings: new Set(), // their attacks that already hit us
+    pendingHits: new Map(), // our hits waiting for an answer: swing -> time sent
+    myHistory: [],
+    oppBlockedAt: -Infinity,
+    koSeenAt: null
+};
 
 // phase: 'idle' (not playing) | 'intro' | 'fight' | 'roundOver' | 'matchOver'
 const match = {
@@ -109,7 +186,8 @@ const match = {
     roundWinner: null,
     rematchMe: false,
     rematchThem: false,
-    opponentLeft: false
+    opponentLeft: false,
+    endReason: null       // 'cheat' or 'kicked' when anti-cheat stopped the match
 };
 
 const sprites = {};
@@ -127,8 +205,10 @@ function makePlayer(x, facing) {
         health: MAX_HEALTH,
         blocking: false,
         attacking: false,
-        attackEndTime: 0,
-        attackReadyTime: 0,
+        attackEndTick: 0,
+        attackReadyTick: 0,
+        swing: 0,
+        swingTick: -9999,
         hasHitThisSwing: false,
         keys: { w: false, a: false, s: false, d: false }
     };
@@ -162,16 +242,25 @@ function init() {
         'connection-status', 'your-room-code', 'room-code', 'room-display',
         'hud-p1-name', 'hud-p2-name', 'hud-p1-pips', 'hud-p2-pips', 'hud-round',
         'match-over', 'match-result', 'match-score', 'rematch-status',
-        'rematch-btn', 'new-opponent-btn', 'menu-btn', 'main-music'
+        'rematch-btn', 'new-opponent-btn', 'menu-btn', 'main-music', 'mode-note',
+        'random-match-btn', 'create-room-btn', 'join-code-btn',
+        'admin-panel', 'admin-stats', 'admin-find-form', 'admin-find-input', 'admin-status',
+        'admin-found', 'admin-banned', 'admin-players'
     ].forEach(id => {
         ui[id.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = document.getElementById(id);
     });
 
-    sprites.chicken = loadImage('Game Assets/Birds/Chicken/Chicken Idle.png');
+    Object.entries(BIRDS).forEach(([id, bird]) => {
+        sprites[id] = { idle: loadImage(bird.idle), fly: bird.fly.map(loadImage) };
+    });
     groundImage = loadImage('Game Assets/ground.png');
+
+    // Matchmaking waits until we know whether this player has an account
+    [ui.randomMatchBtn, ui.createRoomBtn, ui.joinCodeBtn].forEach(b => { b.disabled = true; });
 
     setupProfile();
     setupFriends();
+    setupAdminPanel();
     onAuthStateChanged(auth, handleAuthState);
 
     document.getElementById('random-match-btn').addEventListener('click', randomMatch);
@@ -389,12 +478,16 @@ function setupProfile() {
             cards.forEach(c => c.classList.remove('selected'));
             card.classList.add('selected');
             selectedCharacter = card.dataset.character;
+            try { localStorage.setItem(BIRD_KEY, selectedCharacter); } catch (e) { /* storage blocked */ }
             updateConfirm();
         });
     });
 
-    // Only one bird right now, so pick it for the player
-    if (cards.length === 1) cards[0].click();
+    // Pick the bird used last time (or the first one)
+    let savedBird = null;
+    try { savedBird = localStorage.getItem(BIRD_KEY); } catch (e) { /* storage blocked */ }
+    const startCard = [...cards].find(c => c.dataset.character === savedBird) || cards[0];
+    if (startCard) startCard.click();
 
     ui.usernameInput.addEventListener('input', () => {
         const name = cleanName(ui.usernameInput.value);
@@ -446,6 +539,10 @@ function setupFriends() {
 }
 
 async function handleAuthState(user) {
+    authKnown = true;
+    isBanned = false;
+    closeAdminPanel();
+    updateModeNote(user);
     friendRefs.forEach(path => off(ref(database, path)));
     friendRefs = [];
     signedInUser = user;
@@ -458,7 +555,9 @@ async function handleAuthState(user) {
     ui.copyPlayerIdBtn.disabled = !user;
     ui.addFriendForm.querySelector('button').disabled = !user;
     ui.friendPlayerId.disabled = !user;
-    ui.playerId.textContent = user ? user.uid : 'Sign in to load';
+    myFriendCode = '';
+    ui.playerId.textContent = user ? 'Loading...' : 'Sign in to load';
+    ui.copyPlayerIdBtn.disabled = true;
     if (!user) {
         setUsernameStatus('Sign in to reserve your unique @name.', 'info');
         showFriendsMessage('Sign in with your account to use friends.', 'error');
@@ -490,9 +589,19 @@ async function handleAuthState(user) {
     if (signedInUser !== user) return;
     try {
         await set(ref(database, `playerIds/${user.uid}`), user.uid);
+        const code = await getOrCreateFriendCode(user);
+        if (signedInUser !== user) return;
+        myFriendCode = code;
+        ui.playerId.textContent = code;
+        ui.copyPlayerIdBtn.disabled = false;
         const friendsPath = `users/${user.uid}/friends`;
         const requestsPath = `friendRequests/${user.uid}`;
-        friendRefs = [friendsPath, requestsPath];
+        const bannedPath = `banned/${user.uid}`;
+        friendRefs = [friendsPath, requestsPath, bannedPath];
+        onValue(ref(database, bannedPath), (snapshot) => {
+            isBanned = snapshot.exists();
+            updateModeNote(signedInUser);
+        }, (error) => console.error('Could not check ban status:', error));
         onValue(ref(database, friendsPath), (snapshot) => {
             currentFriends = snapshot.val() || {};
             renderFriends();
@@ -507,48 +616,92 @@ async function handleAuthState(user) {
     }
 }
 
+// Each account gets one short code like K7QX2M that friends can type in
+async function getOrCreateFriendCode(user) {
+    const mineRef = ref(database, `users/${user.uid}/friendCode`);
+    const existing = (await get(mineRef)).val();
+    if (FRIEND_CODE_PATTERN.test(existing || '')) {
+        const owner = (await get(ref(database, `friendCodes/${existing}`))).val();
+        if (owner === user.uid) return existing;
+    }
+    for (let attempt = 0; attempt < 8; attempt++) {
+        let code = '';
+        for (let i = 0; i < FRIEND_CODE_LENGTH; i++) {
+            code += ROOM_CODE_CHARS.charAt(Math.floor(Math.random() * ROOM_CODE_CHARS.length));
+        }
+        const claim = await runTransaction(ref(database, `friendCodes/${code}`),
+            (owner) => (owner === null ? user.uid : undefined), { applyLocally: false });
+        if (claim.committed) {
+            await set(mineRef, code);
+            return code;
+        }
+    }
+    throw new Error('Could not create a friend code. Please reload and try again.');
+}
+
+// Turn whatever the player typed (friend code, @name or old Player ID) into an account id
+async function findPlayer(input) {
+    const text = input.trim();
+    const code = text.toUpperCase().replace(/[\s-]/g, '');
+    if (!text.startsWith('@') && FRIEND_CODE_PATTERN.test(code)) {
+        const owner = (await get(ref(database, `friendCodes/${code}`))).val();
+        if (owner) return owner;
+    }
+    const username = text.replace(/^@/, '').toLowerCase();
+    if (USERNAME_PATTERN.test(username)) {
+        const owner = (await get(ref(database, `usernames/${username}`))).val();
+        if (owner) return owner;
+    }
+    if (/^[A-Za-z0-9_-]{20,128}$/.test(text)) {
+        const owner = (await get(ref(database, `playerIds/${text}`))).val();
+        if (owner) return owner;
+    }
+    return null;
+}
+
 async function sendFriendRequest(event) {
     event.preventDefault();
     if (!signedInUser) return showFriendsMessage('Sign in to add friends.', 'error');
 
-    const playerId = ui.friendPlayerId.value.trim();
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(playerId)) {
-        return showFriendsMessage('Enter a valid Player ID.', 'error');
-    }
-    if (playerId === signedInUser.uid) {
-        return showFriendsMessage("You can't add yourself.", 'error');
-    }
+    const input = ui.friendPlayerId.value.trim();
+    if (!input) return showFriendsMessage('Enter a friend code or @name.', 'error');
 
-    showFriendsMessage('Looking up Player ID...', 'info');
+    showFriendsMessage('Looking up player...', 'info');
     try {
-        const recipientSnapshot = await get(ref(database, `playerIds/${playerId}`));
-        if (!recipientSnapshot.exists()) {
-            return showFriendsMessage('Player ID not found.', 'error');
+        const recipientUid = await findPlayer(input);
+        if (!recipientUid) {
+            return showFriendsMessage('No player found with that code or @name.', 'error');
         }
-        const recipientUid = recipientSnapshot.val();
+        if (recipientUid === signedInUser.uid) {
+            return showFriendsMessage("That's you! Send your code to a friend instead.", 'error');
+        }
         if (currentFriends[recipientUid]) {
             return showFriendsMessage('You are already friends.', 'info');
         }
         if (incomingFriendRequests[recipientUid]) {
             return showFriendsMessage('This player already sent you a request. Accept it below.', 'info');
         }
+        const recipientRegistered = (await get(ref(database, `playerIds/${recipientUid}`))).exists();
+        if (!recipientRegistered) {
+            return showFriendsMessage('That player needs to open the game once before you can add them.', 'error');
+        }
 
         const requestRef = ref(database, `friendRequests/${recipientUid}/${signedInUser.uid}`);
         await set(requestRef, { createdAt: Date.now() });
         ui.friendPlayerId.value = '';
-        showFriendsMessage('Friend request sent.', 'success');
+        showFriendsMessage('Friend request sent!', 'success');
     } catch (error) {
         showFriendDatabaseError(error);
     }
 }
 
 async function copyPlayerId() {
-    if (!signedInUser) return;
+    if (!signedInUser || !myFriendCode) return;
     try {
-        await navigator.clipboard.writeText(signedInUser.uid);
-        showFriendsMessage('Player ID copied.', 'success');
+        await navigator.clipboard.writeText(myFriendCode);
+        showFriendsMessage('Friend code copied.', 'success');
     } catch (error) {
-        showFriendsMessage('Could not copy the Player ID. Select and copy it instead.', 'error');
+        showFriendsMessage('Could not copy the code. Select and copy it instead.', 'error');
     }
 }
 
@@ -566,6 +719,8 @@ function renderFriends() {
                     [`users/${senderUid}/friends/${signedInUser.uid}`]: true
                 });
                 await remove(ref(database, `friendRequests/${signedInUser.uid}/${senderUid}`));
+                // If we had also sent them a request, clear it so it doesn't linger
+                remove(ref(database, `friendRequests/${senderUid}/${signedInUser.uid}`)).catch(() => {});
                 showFriendsMessage('Friend request accepted.', 'success');
             } catch (error) {
                 showFriendDatabaseError(error);
@@ -603,10 +758,10 @@ function renderFriends() {
         try {
             const profileSnapshot = await get(ref(database, `users/${friendUid}/profile`));
             const profile = profileSnapshot.val() || {};
-            label.textContent = `${profile.name || 'Player'} (@${profile.username || 'unknown'}) `;
-            const id = document.createElement('code');
-            id.textContent = friendUid;
-            label.appendChild(id);
+            label.textContent = `${profile.name || 'Player'} `;
+            const handle = document.createElement('code');
+            handle.textContent = `@${profile.username || 'unknown'}`;
+            label.appendChild(handle);
         } catch (error) {
             label.textContent = 'Could not load friend profile.';
             showFriendDatabaseError(error);
@@ -623,10 +778,10 @@ function makeFriendEntry(uid) {
     get(ref(database, `users/${uid}/profile`)).then(snapshot => {
         if (!row.isConnected) return;
         const profile = snapshot.val() || {};
-        label.textContent = `${profile.name || 'Player'} (@${profile.username || 'unknown'}) `;
-        const id = document.createElement('code');
-        id.textContent = uid;
-        label.appendChild(id);
+        label.textContent = `${profile.name || 'Player'} `;
+        const handle = document.createElement('code');
+        handle.textContent = `@${profile.username || 'unknown'}`;
+        label.appendChild(handle);
     }).catch(showFriendDatabaseError);
     return row;
 }
@@ -755,7 +910,7 @@ function claimRandomRoom(slot) {
 
     closeNetwork();
     randomMatchSlot = slot;
-    const currentPeer = new Peer(PUBLIC_ROOM_PREFIX + slot);
+    const currentPeer = new Peer(randomRoomPrefix() + slot);
     peer = currentPeer;
 
     currentPeer.on('open', () => {
@@ -795,7 +950,7 @@ function joinRandomRoom(slot) {
 
     currentPeer.on('open', () => {
         if (peer !== currentPeer || !randomMatchActive) return;
-        const conn = currentPeer.connect(PUBLIC_ROOM_PREFIX + slot, { reliable: true });
+        const conn = currentPeer.connect(randomRoomPrefix() + slot, { reliable: true });
         handleConnection(conn);
         conn.on('open', clearJoinTimer);
     });
@@ -815,6 +970,130 @@ function joinRandomRoom(slot) {
     joinTimer = setTimeout(() => {
         if (peer === currentPeer && randomMatchActive) tryNextRandomRoom(slot);
     }, JOIN_TIMEOUT);
+}
+
+function updateModeNote(user) {
+    const blocked = !!user && isBanned;
+    [ui.randomMatchBtn, ui.createRoomBtn, ui.joinCodeBtn].forEach(b => { b.disabled = blocked; });
+    if (blocked) {
+        ui.modeNote.dataset.mode = 'guest';
+        ui.modeNote.textContent = 'This account is banned from online matches.';
+        return;
+    }
+    ui.modeNote.dataset.mode = user ? 'account' : 'guest';
+    ui.modeNote.textContent = user
+        ? "Signed in: you'll only be matched with players who have accounts."
+        : 'Playing as a guest: you can only play other guests. Sign in to play people with accounts.';
+}
+
+/* =====================================================================
+   Admin panel (press \). Only the admin account can open it, and the
+   database rules only let that account read all players or ban anyone.
+   ===================================================================== */
+
+function isAdmin(user = signedInUser) {
+    return !!user && user.emailVerified && String(user.email || '').toLowerCase() === ADMIN_EMAIL;
+}
+
+function setupAdminPanel() {
+    window.addEventListener('keydown', (e) => {
+        if (e.key !== '\\' || e.repeat || isTyping(e)) return;
+        if (!isAdmin()) return;
+        e.preventDefault();
+        if (ui.adminPanel.hidden) openAdminPanel();
+        else closeAdminPanel();
+    });
+    document.getElementById('admin-close-btn').addEventListener('click', closeAdminPanel);
+    ui.adminFindForm.addEventListener('submit', adminFindPlayer);
+}
+
+function openAdminPanel() {
+    if (!isAdmin()) return;
+    ui.adminPanel.hidden = false;
+    adminRefs.forEach(path => off(ref(database, path)));
+    adminRefs = ['users', 'banned'];
+    let users = {};
+    let banned = {};
+    const render = () => renderAdminLists(users, banned);
+    onValue(ref(database, 'users'), (snapshot) => { users = snapshot.val() || {}; render(); },
+        (error) => showAdminMessage(`Could not load players: ${error.message}. Publish the database rules.`, 'error'));
+    onValue(ref(database, 'banned'), (snapshot) => { banned = snapshot.val() || {}; render(); },
+        (error) => showAdminMessage(`Could not load bans: ${error.message}`, 'error'));
+}
+
+function closeAdminPanel() {
+    if (!ui.adminPanel) return;
+    ui.adminPanel.hidden = true;
+    adminRefs.forEach(path => off(ref(database, path)));
+    adminRefs = [];
+}
+
+function showAdminMessage(message, type) {
+    ui.adminStatus.textContent = message;
+    ui.adminStatus.dataset.type = type || '';
+}
+
+function renderAdminLists(users, banned) {
+    const uids = Object.keys(users);
+    const bannedUids = Object.keys(banned);
+    ui.adminStats.textContent = `${uids.length} players · ${bannedUids.length} banned`;
+
+    const byName = (a, b) => adminLabel(users[a]).localeCompare(adminLabel(users[b]));
+    ui.adminPlayers.replaceChildren(...uids.sort(byName).map(uid => makeAdminRow(uid, users[uid], !!banned[uid])));
+    ui.adminBanned.replaceChildren(...bannedUids.sort(byName).map(uid => makeAdminRow(uid, users[uid], true)));
+}
+
+function adminLabel(user) {
+    const profile = (user && user.profile) || {};
+    return `${profile.name || 'Player'} @${profile.username || 'unknown'}`;
+}
+
+function makeAdminRow(uid, user, banned) {
+    const row = document.createElement('li');
+    row.className = 'admin-row' + (banned ? ' is-banned' : '');
+    const label = document.createElement('span');
+    label.textContent = adminLabel(user) + (banned ? ' (banned)' : '') + ' ';
+    const code = document.createElement('code');
+    code.textContent = (user && user.friendCode) || uid.slice(0, 8);
+    label.appendChild(code);
+    row.appendChild(label);
+
+    if (uid !== signedInUser.uid) {
+        row.appendChild(makeFriendAction(banned ? 'Unban' : 'Ban', async () => {
+            if (!banned && !confirm(`Ban ${adminLabel(user)} from online matches?`)) return;
+            try {
+                await set(ref(database, `banned/${uid}`), banned ? null : true);
+                showAdminMessage(`${adminLabel(user)} ${banned ? 'unbanned' : 'banned'}.`, 'success');
+            } catch (error) {
+                showAdminMessage(`Could not change the ban: ${error.message}`, 'error');
+            }
+        }));
+    }
+    return row;
+}
+
+async function adminFindPlayer(event) {
+    event.preventDefault();
+    if (!isAdmin()) return;
+    ui.adminFound.replaceChildren();
+    showAdminMessage('Looking up player...', 'info');
+    try {
+        const uid = await findPlayer(ui.adminFindInput.value);
+        if (!uid) return showAdminMessage('No player found with that code or @name.', 'error');
+        const [user, banned] = await Promise.all([
+            get(ref(database, `users/${uid}`)),
+            get(ref(database, `banned/${uid}`))
+        ]);
+        ui.adminFound.appendChild(makeAdminRow(uid, user.val(), banned.exists()));
+        showAdminMessage('', '');
+    } catch (error) {
+        showAdminMessage(`Lookup failed: ${error.message}`, 'error');
+    }
+}
+
+// Guests and account players search separate pools of random rooms
+function randomRoomPrefix() {
+    return signedInUser ? PUBLIC_ROOM_PREFIX : GUEST_ROOM_PREFIX;
 }
 
 function tryNextRandomRoom(slot) {
@@ -858,7 +1137,14 @@ function handleConnection(conn) {
     conn.on('open', () => {
         if (connection !== conn) return;
         showStatus('Connected! Getting ready...', 'success');
-        conn.send({ type: 'hello', name: myName, character: selectedCharacter || 'chicken' });
+        resetPeerInfo();
+        conn.send({
+            type: 'hello',
+            name: myName,
+            character: selectedCharacter || 'chicken',
+            account: !!signedInUser,
+            uid: signedInUser ? signedInUser.uid : null
+        });
     });
 
     conn.on('data', (data) => {
@@ -881,6 +1167,105 @@ function handleConnection(conn) {
         console.error('Connection error:', err);
         if (connection === conn && match.phase === 'idle') showStatus('Connection failed', 'error');
     });
+}
+
+/* =====================================================================
+   Guests only play guests; players with accounts only play accounts.
+   Saying "I have an account" isn't enough: we send a random code and the
+   other player must write it to Firebase under their own account, which
+   only that signed-in player can do. Then we read it back to check.
+   ===================================================================== */
+
+function resetPeerInfo() {
+    if (peerInfo.proofTimer) clearTimeout(peerInfo.proofTimer);
+    Object.assign(peerInfo, { hello: false, verified: false, uid: null, challenge: null, proofTimer: null });
+}
+
+function checkOpponentAccount(hello) {
+    const theyHaveAccount = hello.account === true;
+    const iHaveAccount = !!signedInUser;
+    peerInfo.hello = true;
+
+    if (theyHaveAccount !== iHaveAccount) {
+        send({ type: 'wrongPool' });
+        refuseOpponent(iHaveAccount
+            ? 'That player is a guest. Players with accounts can only play other players with accounts.'
+            : 'That player has an account. Guests can only play other guests.');
+        return;
+    }
+    if (!iHaveAccount) {
+        peerInfo.verified = true; // guest vs guest: nothing to prove
+        maybeBeginMatch();
+        return;
+    }
+
+    if (typeof hello.uid !== 'string' || !/^[A-Za-z0-9_-]{10,128}$/.test(hello.uid) || hello.uid === signedInUser.uid) {
+        refuseOpponent("Couldn't confirm the other player's account.");
+        return;
+    }
+    peerInfo.uid = hello.uid;
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    peerInfo.challenge = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    showStatus('Checking the other player\'s account...', 'info');
+    send({ type: 'prove', challenge: peerInfo.challenge });
+    const conn = connection;
+    peerInfo.proofTimer = setTimeout(() => {
+        if (connection === conn && !peerInfo.verified) refuseOpponent("Couldn't confirm the other player's account.");
+    }, PROOF_TIMEOUT);
+}
+
+async function proveMyAccount(challenge) {
+    if (!signedInUser || typeof challenge !== 'string' || !/^[0-9a-f]{32}$/.test(challenge)) return;
+    const conn = connection;
+    try {
+        await set(ref(database, `matchProofs/${signedInUser.uid}`), challenge);
+        if (connection === conn) send({ type: 'proved' });
+    } catch (error) {
+        console.error('Could not prove account:', error);
+        showStatus('Could not confirm your account. Publish the Firebase database rules, then try again.', 'error');
+    }
+}
+
+async function confirmOpponentAccount() {
+    if (!peerInfo.challenge || peerInfo.verified) return;
+    const conn = connection;
+    try {
+        const proof = (await get(ref(database, `matchProofs/${peerInfo.uid}`))).val();
+        if (connection !== conn) return;
+        if (proof !== peerInfo.challenge) {
+            refuseOpponent("Couldn't confirm the other player's account.");
+            return;
+        }
+        peerInfo.verified = true;
+        clearTimeout(peerInfo.proofTimer);
+        maybeBeginMatch();
+    } catch (error) {
+        console.error('Could not check opponent account:', error);
+        refuseOpponent("Couldn't confirm the other player's account.");
+    }
+}
+
+function maybeBeginMatch() {
+    if (!peerInfo.hello || !peerInfo.verified || match.phase !== 'idle') return;
+    showStatus(`Matched with ${opponentName}!`, 'success');
+    const conn = connection;
+    setTimeout(() => {
+        if (connection === conn && conn && conn.open && match.phase === 'idle') startMatch();
+    }, 800);
+}
+
+function refuseOpponent(message) {
+    resetPeerInfo();
+    const conn = connection;
+    connection = null; // so the close below doesn't show "Player disconnected"
+    if (conn) setTimeout(() => conn.close(), 300);
+    if (randomMatchActive) {
+        // Random match: keep looking
+        if (isHost) showStatus('Waiting for a random player...', 'info');
+        else tryNextRandomRoom(randomMatchSlot);
+        return;
+    }
+    showStatus(message, 'error');
 }
 
 function onOpponentDisconnected() {
@@ -908,53 +1293,68 @@ function handleNetworkData(data) {
     switch (data.type) {
         case 'hello': {
             opponentName = cleanName(data.name) || 'Opponent';
-            opponent.character = sprites[data.character] ? data.character : 'chicken';
+            opponent.character = BIRDS[data.character] ? data.character : 'chicken';
             me().character = selectedCharacter || 'chicken';
-            if (match.phase === 'idle') {
-                showStatus(`Matched with ${opponentName}!`, 'success');
-                const conn = connection;
-                setTimeout(() => {
-                    if (connection === conn && conn && conn.open && match.phase === 'idle') startMatch();
-                }, 800);
-            }
+            matchNo = 0;
+            if (match.phase !== 'idle' || peerInfo.hello) break;
+            checkOpponentAccount(data);
             break;
         }
+
+        // Account check (see checkOpponentAccount)
+        case 'prove':
+            proveMyAccount(data.challenge);
+            break;
+        case 'proved':
+            confirmOpponentAccount();
+            break;
+        case 'wrongPool':
+            refuseOpponent(signedInUser
+                ? 'That player is a guest. Players with accounts can only play other players with accounts.'
+                : 'That room is for players with accounts. Guests can only play other guests.');
+            break;
 
         case 'state':
+            if (match.phase === 'idle' || data.match !== matchNo || data.round !== match.round) break;
+            if (!acceptOpponentState(data)) break;
             opponent.x = data.x;
             opponent.y = data.y;
-            opponent.vx = data.vx || 0;
+            opponent.vy = Number.isFinite(data.vy) ? data.vy : 0;
             opponent.facing = data.facing === -1 ? -1 : 1;
-            opponent.attacking = !!data.attacking;
+            opponent.attacking = !!data.attacking && data.tick - guard.swingTick <= ATTACK_TICKS + 1;
             opponent.blocking = !!data.blocking;
-            // Ignore health left over from the previous round
-            if (data.round === match.round) opponent.health = data.health;
+            if (opponent.blocking) guard.oppBlockedAt = performance.now();
+            // Health is NOT taken from the opponent: both games count it from checked hits
             break;
 
-        case 'hit': {
-            if (data.round !== match.round || match.phase !== 'fight') return;
-            const mine = me();
-            if (mine.health <= 0) return;
-            const damage = mine.blocking ? Math.round(data.damage * BLOCK_DAMAGE_MULTIPLIER) : data.damage;
-            mine.health = Math.max(0, mine.health - damage);
+        case 'hit':
+            handleIncomingHit(data);
             break;
-        }
+        case 'hitResult':
+            handleHitResult(data);
+            break;
 
-        // The host referees rounds so both screens always agree
+        // The host referees rounds, and the guest double-checks every call
         case 'roundEnd':
-            if (!isHost) applyRoundEnd(data);
+            if (!isHost) guestCheckRoundEnd(data);
             break;
         case 'roundStart':
-            if (!isHost) startRound(data.round);
+            if (!isHost && match.phase === 'roundOver' && data.round === match.round + 1) {
+                startRound(data.round);
+            }
             break;
 
         case 'rematch':
+            if (match.phase !== 'matchOver') break;
             match.rematchThem = true;
             updateRematchUi();
             maybeStartRematch();
             break;
         case 'matchStart':
-            if (!isHost) startMatch();
+            if (!isHost && match.phase === 'matchOver' && match.rematchMe && !match.endReason) startMatch();
+            break;
+        case 'cheatKick':
+            endMatchEarly('kicked');
             break;
     }
 }
@@ -974,7 +1374,20 @@ function startMatch() {
     match.rematchMe = false;
     match.rematchThem = false;
     match.opponentLeft = false;
+    match.endReason = null;
     ui.matchOver.hidden = true;
+
+    matchNo++;
+    simTick = 0;
+    stepAccumulator = 0;
+    lastFrameTime = performance.now();
+    guard.strikes = 0;
+    guard.tickBase = null;
+    guard.swing = 0;
+    guard.swingTick = -9999;
+    guard.hitSwings.clear();
+    // New match: attack counters start over on both sides
+    [player1, player2].forEach(p => { p.swing = 0; p.swingTick = -9999; });
 
     ui.roomDisplay.textContent = roomCode === 'PUBLIC' ? 'Random match' : `Room ${roomCode}`;
     showScreen('game');
@@ -987,9 +1400,9 @@ function startMatch() {
 }
 
 function resetPlayer(player, x, facing) {
-    const character = player.character;
-    const keys = player.keys;
-    Object.assign(player, makePlayer(x, facing), { character, keys });
+    // Attack counters carry over between rounds so old attacks can't be replayed
+    const { character, keys, swing, swingTick } = player;
+    Object.assign(player, makePlayer(x, facing), { character, keys, swing, swingTick });
 }
 
 function startRound(round) {
@@ -999,6 +1412,13 @@ function startRound(round) {
     match.roundWinner = null;
     resetPlayer(player1, SPAWN.p1, 1);
     resetPlayer(player2, SPAWN.p2, -1);
+
+    guard.last = { tick: null, x: isHost ? SPAWN.p2 : SPAWN.p1, y: FLOOR_Y - PLAYER_SIZE };
+    guard.rise = 0;
+    guard.pendingHits.clear();
+    guard.myHistory = [];
+    guard.oppBlockedAt = -Infinity;
+    guard.koSeenAt = null;
     updateHud();
 }
 
@@ -1006,27 +1426,34 @@ function startRound(round) {
 function hostCheckRoundOver() {
     if (player1.health > 0 && player2.health > 0) return;
     const winner = player1.health <= 0 ? 'p2' : 'p1';
-    const score = { ...match.score, [winner]: match.score[winner] + 1 };
-    const msg = {
-        type: 'roundEnd',
-        round: match.round,
-        winner,
-        score,
-        matchOver: score[winner] >= ROUNDS_TO_WIN
-    };
-    send(msg);
-    applyRoundEnd(msg);
+    send({ type: 'roundEnd', match: matchNo, round: match.round, winner });
+    applyRoundEnd(winner);
 }
 
-function applyRoundEnd(msg) {
-    if (msg.round !== match.round || (match.phase !== 'fight' && match.phase !== 'intro')) return;
-    match.score = { p1: msg.score.p1 | 0, p2: msg.score.p2 | 0 };
-    match.roundWinner = msg.winner;
-    match.phase = msg.matchOver ? 'matchOver' : 'roundOver';
+// Guest only: the host says someone was K.O.'d. Only believe it if our own count agrees.
+function guestCheckRoundEnd(msg) {
+    if (msg.match !== matchNo || msg.round !== match.round) return;
+    if (match.phase !== 'fight' && match.phase !== 'intro') return;
+    if (msg.winner !== 'p1' && msg.winner !== 'p2') return;
+    const loser = msg.winner === 'p1' ? player2 : player1;
+    if (loser.health > 0) {
+        flagCheat('host called a K.O. that did not happen');
+        return;
+    }
+    applyRoundEnd(msg.winner);
+}
+
+// Each game works out the score itself instead of trusting numbers from the other
+function applyRoundEnd(winner) {
+    if (match.phase !== 'fight' && match.phase !== 'intro') return;
+    match.score[winner] += 1;
+    const matchOver = match.score[winner] >= ROUNDS_TO_WIN;
+    match.roundWinner = winner;
+    match.phase = matchOver ? 'matchOver' : 'roundOver';
     match.phaseTime = performance.now();
     updateHud();
 
-    if (msg.matchOver) {
+    if (matchOver) {
         setTimeout(() => {
             if (match.phase === 'matchOver') showMatchOver();
         }, MATCH_OVER_DELAY);
@@ -1040,11 +1467,12 @@ function showMatchOver() {
     const finished = myScore >= ROUNDS_TO_WIN || theirScore >= ROUNDS_TO_WIN;
 
     let title;
-    if (finished) title = myScore > theirScore ? 'You Win!' : 'You Lose!';
+    if (match.endReason) title = 'Match Stopped';
+    else if (finished) title = myScore > theirScore ? 'You Win!' : 'You Lose!';
     else title = 'Opponent Left';
 
     ui.matchResult.textContent = title;
-    ui.matchResult.classList.toggle('lose', finished && myScore < theirScore);
+    ui.matchResult.classList.toggle('lose', !match.endReason && finished && myScore < theirScore);
     ui.matchScore.textContent = `${myName} ${myScore} - ${theirScore} ${opponentName}`;
     updateRematchUi();
     ui.matchOver.hidden = false;
@@ -1052,7 +1480,9 @@ function showMatchOver() {
 
 function updateRematchUi() {
     let text = '';
-    if (match.opponentLeft) text = `${opponentName} left the game.`;
+    if (match.endReason === 'cheat') text = `${opponentName}'s game sent moves that aren't possible, so the match was stopped.`;
+    else if (match.endReason === 'kicked') text = `${opponentName}'s game couldn't confirm your moves. A very laggy connection can cause this.`;
+    else if (match.opponentLeft) text = `${opponentName} left the game.`;
     else if (match.rematchMe) text = `Waiting for ${opponentName}...`;
     else if (match.rematchThem) text = `${opponentName} wants a rematch!`;
     ui.rematchStatus.textContent = text;
@@ -1060,7 +1490,7 @@ function updateRematchUi() {
 }
 
 function requestRematch() {
-    if (match.opponentLeft || match.rematchMe) return;
+    if (match.phase !== 'matchOver' || match.opponentLeft || match.rematchMe) return;
     match.rematchMe = true;
     send({ type: 'rematch' });
     updateRematchUi();
@@ -1069,7 +1499,7 @@ function requestRematch() {
 
 // Host starts the rematch once both players asked for it
 function maybeStartRematch() {
-    if (isHost && match.rematchMe && match.rematchThem && !match.opponentLeft) {
+    if (isHost && match.phase === 'matchOver' && match.rematchMe && match.rematchThem && !match.opponentLeft) {
         send({ type: 'matchStart' });
         startMatch();
     }
@@ -1092,6 +1522,7 @@ function leaveGame() {
 
 function stopMatch() {
     match.phase = 'idle';
+    match.endReason = null;
     ui.matchOver.hidden = true;
     isHost = false;
     roomCode = '';
@@ -1209,12 +1640,13 @@ function setupTouchControls() {
 
 function tryAttack(player) {
     if (match.phase !== 'fight') return;
-    const now = Date.now();
-    if (player.attacking || now < player.attackReadyTime) return;
+    if (player.attacking || simTick < player.attackReadyTick) return;
 
     player.attacking = true;
-    player.attackEndTime = now + ATTACK_DURATION;
-    player.attackReadyTime = now + ATTACK_COOLDOWN;
+    player.swing += 1;
+    player.swingTick = simTick;
+    player.attackEndTick = simTick + ATTACK_TICKS;
+    player.attackReadyTick = simTick + COOLDOWN_TICKS;
     player.hasHitThisSwing = false;
 }
 
@@ -1302,7 +1734,7 @@ function updatePlayer(player, opponent, frozen) {
         player.vy = 0;
     }
 
-    if (player.attacking && Date.now() > player.attackEndTime) {
+    if (player.attacking && simTick >= player.attackEndTick) {
         player.attacking = false;
     }
 }
@@ -1316,22 +1748,220 @@ function checkAttackHit(attacker, target) {
 
     if (Math.hypot(dx, dy) <= ATTACK_RANGE && inFront) {
         attacker.hasHitThisSwing = true;
-        send({ type: 'hit', round: match.round, damage: ATTACK_DAMAGE });
+        // Send where we are first so the other game can check the hit was possible.
+        // Damage is never sent: the other game uses its own numbers.
+        sendState(attacker);
+        send({ type: 'hit', match: matchNo, round: match.round, swing: attacker.swing });
+        guard.pendingHits.set(attacker.swing, performance.now());
     }
 }
 
 function sendState(player) {
     send({
         type: 'state',
+        match: matchNo,
         round: match.round,
+        tick: simTick,
         x: player.x,
         y: player.y,
-        vx: player.vx,
+        vy: player.vy,
         facing: player.facing,
         attacking: player.attacking,
         blocking: player.blocking,
-        health: player.health
+        swing: player.swing,
+        swingTick: player.swingTick
     });
+}
+
+/* =====================================================================
+   Anti-cheat: check everything the other game tells us
+   ===================================================================== */
+
+function addStrikes(count, reason) {
+    if (match.phase === 'idle' || match.endReason) return;
+    guard.strikes += count;
+    console.warn(`Anti-cheat: ${reason} (+${count}, total ${guard.strikes}/${STRIKE_LIMIT})`);
+    if (guard.strikes >= STRIKE_LIMIT) flagCheat(reason);
+}
+
+function flagCheat(reason) {
+    if (match.phase === 'idle' || match.endReason) return;
+    console.warn('Anti-cheat stopped the match:', reason);
+    send({ type: 'cheatKick' });
+    endMatchEarly('cheat');
+    const conn = connection;
+    setTimeout(() => { if (conn) conn.close(); }, 400);
+}
+
+function endMatchEarly(reason) {
+    if (match.phase === 'idle' || match.endReason) return;
+    match.endReason = reason;
+    match.opponentLeft = true; // no rematch
+    match.roundWinner = null;
+    match.phase = 'matchOver';
+    match.phaseTime = performance.now();
+    showMatchOver();
+}
+
+// Is a bird at (x, y) standing on, or just above, something it could have jumped from?
+function isNearGround(x, y) {
+    const bottom = y + PLAYER_SIZE;
+    const surfaces = PLATFORMS.map(p => ({ x: p.x, w: p.w, top: p.y }));
+    const mine = me();
+    surfaces.push({ x: mine.x, w: PLAYER_SIZE, top: mine.y }); // the other bird's head
+    return surfaces.some(s =>
+        x + PLAYER_SIZE > s.x - 4 && x < s.x + s.w + 4 &&
+        bottom <= s.top + 2 && bottom >= s.top - 32);
+}
+
+// Returns true if this position update is possible. Rejected updates are ignored.
+function acceptOpponentState(d) {
+    if (![d.tick, d.x, d.y, d.swing, d.swingTick].every(Number.isFinite)) {
+        addStrikes(2, 'garbled position data');
+        return false;
+    }
+    if (d.x < -1 || d.x > CANVAS_WIDTH - PLAYER_SIZE + 1 || d.y < -1 || d.y > CANVAS_HEIGHT + 1) {
+        addStrikes(3, 'position outside the arena');
+        return false;
+    }
+
+    // Speed hack: their step counter can't run faster than real time
+    const now = performance.now();
+    if (guard.tickBase === null) {
+        guard.tickBase = d.tick;
+        guard.recvBase = now;
+    }
+    if (d.tick - guard.tickBase > (now - guard.recvBase) / STEP_MS + 60) {
+        addStrikes(4, 'game clock running too fast');
+        return false;
+    }
+
+    const last = guard.last;
+    if (last.tick !== null && d.tick < last.tick) return false; // out of date
+    const steps = last.tick === null ? 30 : Math.max(1, d.tick - last.tick);
+
+    // Moving faster than walking/jumping/falling allows (with room for bumping into us)
+    const dx = Math.abs(d.x - last.x);
+    const dy = d.y - last.y;
+    if (dx > MOVE_SPEED * steps + PLAYER_SIZE + 2 ||
+        -dy > JUMP_FORCE * steps + 4 ||
+        dy > MAX_FALL_SPEED * steps + PLAYER_SIZE + 2) {
+        addStrikes(3, 'moved too far too fast');
+        return false;
+    }
+
+    // Flying: you can't keep going up without landing on something first
+    let rise = guard.rise;
+    if (isNearGround(d.x, d.y)) rise = 0;
+    else if (dy < 0) rise -= dy;
+    if (rise > MAX_JUMP_RISE) {
+        addStrikes(3, 'flew higher than a jump can go');
+        return false;
+    }
+
+    // Attack speed: a new attack has to wait for the cooldown
+    let swingTick = guard.swingTick;
+    if (d.swing !== guard.swing) {
+        const startedInGap = d.swingTick <= d.tick && (last.tick === null || d.swingTick >= last.tick - 1);
+        if (d.swing !== guard.swing + 1 || !startedInGap ||
+            d.swingTick - guard.swingTick < COOLDOWN_TICKS - 1) {
+            addStrikes(3, 'attacked faster than the cooldown allows');
+            return false;
+        }
+        swingTick = d.swingTick;
+    } else if (d.swingTick !== guard.swingTick) {
+        addStrikes(2, 'rewrote an old attack');
+        return false;
+    }
+
+    guard.swing = d.swing;
+    guard.swingTick = swingTick;
+    guard.rise = rise;
+    guard.last = { tick: d.tick, x: d.x, y: d.y };
+    return true;
+}
+
+// The opponent says they hit us. Check it, take the damage and tell them how much.
+function handleIncomingHit(d) {
+    if (d.match !== matchNo || d.round !== match.round) return;
+    const reply = (damage, reason) => send({
+        type: 'hitResult', match: matchNo, round: match.round, swing: d.swing, damage, reason
+    });
+    const mine = me();
+    const opponent = them();
+
+    // The host's "Fight!" can start a moment before ours, so allow a little early
+    const fighting = match.phase === 'fight' ||
+        (match.phase === 'intro' && performance.now() - match.phaseTime > ROUND_INTRO_TIME - 500);
+    if (!fighting || mine.health <= 0) return reply(0, 'notFighting');
+
+    if (d.swing !== guard.swing || guard.hitSwings.has(d.swing)) {
+        addStrikes(2, 'hit with an attack that was not made');
+        return reply(0, 'badSwing');
+    }
+    const last = guard.last;
+    if (last.tick === null || last.tick - guard.swingTick > ATTACK_TICKS + 2) {
+        addStrikes(2, 'hit after the attack had ended');
+        return reply(0, 'tooLate');
+    }
+
+    // Lag allowance: we were in reach at some point in the last second
+    const facing = opponent.facing;
+    const inReach = guard.myHistory.some(p => {
+        const dx = p.x - last.x;
+        const dy = p.y - last.y;
+        return Math.hypot(dx, dy) <= ATTACK_RANGE + 12 && dx * facing >= -PLAYER_SIZE / 4 - 6;
+    });
+    if (!inReach) {
+        addStrikes(2, 'hit from out of reach');
+        return reply(0, 'outOfRange');
+    }
+
+    guard.hitSwings.add(d.swing);
+    const damage = mine.blocking ? Math.round(ATTACK_DAMAGE * BLOCK_DAMAGE_MULTIPLIER) : ATTACK_DAMAGE;
+    mine.health = Math.max(0, mine.health - damage);
+    reply(damage, 'ok');
+}
+
+// The opponent answered one of our hits
+function handleHitResult(d) {
+    if (d.match !== matchNo || d.round !== match.round) return;
+    if (!guard.pendingHits.has(d.swing)) return;
+    guard.pendingHits.delete(d.swing);
+
+    const blockedDamage = Math.round(ATTACK_DAMAGE * BLOCK_DAMAGE_MULTIPLIER);
+    if (d.damage === 0) {
+        if (match.phase === 'fight') addStrikes(d.reason === 'notFighting' ? 1 : 2, 'refused a hit');
+        return;
+    }
+    if (d.damage === blockedDamage) {
+        // They say they blocked: we must have seen their shield recently
+        if (performance.now() - guard.oppBlockedAt > 600) addStrikes(2, 'claimed a block without blocking');
+    } else if (d.damage !== ATTACK_DAMAGE) {
+        addStrikes(4, 'took the wrong amount of damage');
+        return;
+    }
+    const opponent = them();
+    opponent.health = Math.max(0, opponent.health - d.damage);
+}
+
+// Runs every step during a match
+function runCheatChecks(now) {
+    if (simTick % STRIKE_DECAY_TICKS === 0 && guard.strikes > 0) guard.strikes -= 1;
+
+    // Hits they never answered (ignoring damage = god mode)
+    for (const [swing, sentAt] of guard.pendingHits) {
+        if (now - sentAt > HIT_REPLY_TIMEOUT) {
+            guard.pendingHits.delete(swing);
+            addStrikes(3, 'ignored a hit');
+        }
+    }
+
+    // Guest: our count says someone is K.O.'d, but the host never called it
+    if (!isHost && match.phase === 'fight' && (player1.health <= 0 || player2.health <= 0)) {
+        if (guard.koSeenAt === null) guard.koSeenAt = now;
+        else if (now - guard.koSeenAt > ROUND_END_TIMEOUT) flagCheat('host ignored a K.O.');
+    }
 }
 
 function updateMatchPhase(now) {
@@ -1356,19 +1986,38 @@ function gameLoop() {
     }
 
     const now = performance.now();
-    const mine = me();
-    const opponent = them();
+    stepAccumulator += now - lastFrameTime;
+    lastFrameTime = now;
 
-    updateMatchPhase(now);
-
-    const frozen = match.phase !== 'fight';
-    if (frozen) mine.attacking = false;
-    updatePlayer(mine, opponent, frozen);
-    checkAttackHit(mine, opponent);
-    sendState(mine);
+    let steps = 0;
+    while (stepAccumulator >= STEP_MS && steps < MAX_STEPS_PER_FRAME) {
+        step(now);
+        stepAccumulator -= STEP_MS;
+        steps++;
+    }
+    if (steps === MAX_STEPS_PER_FRAME) stepAccumulator = 0; // tab was asleep: don't fast-forward
 
     draw(now);
     requestAnimationFrame(gameLoop);
+}
+
+function step(now) {
+    simTick++;
+    updateMatchPhase(now);
+    if (match.phase === 'idle') return;
+
+    const mine = me();
+    const opponent = them();
+    const frozen = match.phase !== 'fight';
+    if (frozen) mine.attacking = false;
+    updatePlayer(mine, opponent, frozen);
+
+    guard.myHistory.push({ x: mine.x, y: mine.y });
+    if (guard.myHistory.length > HISTORY_TICKS) guard.myHistory.shift();
+
+    checkAttackHit(mine, opponent);
+    if (simTick % STATE_SEND_EVERY === 0) sendState(mine);
+    runCheatChecks(now);
 }
 
 /* =====================================================================
@@ -1429,21 +2078,34 @@ function drawGround() {
 
 function drawBird(player, name, isMe) {
     const { x, y, character, facing, attacking, blocking, health } = player;
-    const sprite = sprites[character] || sprites.chicken;
+    const bird = BIRDS[character] || BIRDS.chicken;
+    const frames = sprites[character] || sprites.chicken;
+
+    // In the air: loop the flying frames (if this bird has them)
+    const flying = Math.abs(player.vy) > 0.01;
+    let sprite = frames.idle;
+    if (flying && frames.fly.length) {
+        sprite = frames.fly[Math.floor(simTick / FLY_FRAME_TICKS) % frames.fly.length];
+    }
 
     ctx.save();
-    // Flip the sprite horizontally when facing left
+    // After this, "forward" (the way the bird faces) is always +x
     if (facing === -1) {
         ctx.translate(x + PLAYER_SIZE, y);
         ctx.scale(-1, 1);
     } else {
         ctx.translate(x, y);
     }
-
+    // The art faces left (-x), so mirror it to face forward
+    ctx.save();
+    ctx.translate(PLAYER_SIZE, 0);
+    ctx.scale(-1, 1);
     if (sprite && sprite.complete && sprite.naturalWidth) {
-        ctx.imageSmoothingEnabled = false;
+        ctx.imageSmoothingEnabled = !bird.pixelArt;
         ctx.drawImage(sprite, 0, 0, PLAYER_SIZE, PLAYER_SIZE);
-    } else {
+    }
+    ctx.restore();
+    if (!(sprite && sprite.complete && sprite.naturalWidth)) {
         ctx.fillStyle = '#FFD700';
         ctx.fillRect(0, 0, PLAYER_SIZE, PLAYER_SIZE);
     }
