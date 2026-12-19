@@ -27,5 +27,11 @@
 <p>&copy; 2026 ThatOneIdleCat</p>
 <p><a href="main%20menu/privacy.html">Privacy Policy</a></p>
 </footer>
+<script>
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, textarea")) return;
+  if (e.key === "|") window.location.href = "extra/Secret/index.html";
+});
+</script>
 </body>
 </html>
