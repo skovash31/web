@@ -188,6 +188,10 @@ let fixedTags = {};       // uid -> 'Tester' (set by admins, the player can't tu
 let botMatch = false;     // playing a practice bot instead of a person
 let fx = { ...NO_FX };    // effects for the current match
 let abuseEvent = null;    // the scheduled Admin Abuse event, if any
+const MY_FX_KEY = 'birdQuestXMyEffects';
+const MY_FX_KEYS = ['lowGravity', 'superSpeed', 'doubleDamage', 'fastAttacks'];
+let myEffects = {};       // admin's own effects, only for their own bird (see applyMyFx)
+let roomParty = false;    // Party Mode switched on by an admin for just their room
 const botState = { level: 'normal', nextThink: 0, plan: { dir: 0, jump: false, drop: false }, blockUntil: 0, lastSwingSeen: 0 };
 let opponentUid = null;   // set once the opponent proved their account
 
@@ -253,7 +257,8 @@ function makePlayer(x, facing) {
         attackReadyTick: 0,
         swing: 0,
         swingTick: -9999,
-        keys: { w: false, a: false, s: false, d: false }
+        keys: { w: false, a: false, s: false, d: false },
+        myFx: null        // an admin's own effects (only on their bird)
     };
 }
 
@@ -314,6 +319,7 @@ function init() {
     setupFriends();
     setupAdminPanel();
     setupAbuseAdmin();
+    setupMyEffects();
     setupEvents();
     setupFFA();
     setupChat();
@@ -1903,6 +1909,7 @@ function startMatch() {
     botState.plan = { dir: 0, jump: false, drop: false };
     showScreen('game');
     startRound(1);
+    applyMyFx(); // admin's own effects (only in bot matches)
 
     if (!loopRunning) {
         loopRunning = true;
@@ -1912,8 +1919,8 @@ function startMatch() {
 
 function resetPlayer(player, x, facing) {
     // Attack counters carry over between rounds so old attacks can't be replayed
-    const { character, keys, swing, swingTick } = player;
-    Object.assign(player, makePlayer(x, facing), { character, keys, swing, swingTick });
+    const { character, keys, swing, swingTick, myFx } = player;
+    Object.assign(player, makePlayer(x, facing), { character, keys, swing, swingTick, myFx });
 }
 
 function startRound(round) {
@@ -2038,6 +2045,9 @@ function leaveGame() {
 
 function stopMatch() {
     botMatch = false;
+    roomParty = false;
+    player1.myFx = null;
+    player2.myFx = null;
     setTimeout(() => { updateChatVisibility(); renderRoomPowers(); }, 0);
     match.phase = 'idle';
     match.endReason = null;
@@ -2064,7 +2074,7 @@ function updateHud() {
     ui.hudP1Name.classList.toggle('me', isHost);
     ui.hudP2Name.classList.toggle('me', !isHost);
     ui.hudRound.textContent = `Round ${match.round}`;
-    ui.hudFx.textContent = fxLabel(fx);
+    refreshFxLabel();
     renderPips(ui.hudP1Pips, match.score.p1);
     renderPips(ui.hudP2Pips, match.score.p2);
 }
@@ -2167,7 +2177,7 @@ function tryAttack(player) {
     player.swing += 1;
     player.swingTick = simTick;
     player.attackEndTick = simTick + ATTACK_TICKS;
-    player.attackReadyTick = simTick + Math.round(COOLDOWN_TICKS * fx.cooldown);
+    player.attackReadyTick = simTick + Math.round(COOLDOWN_TICKS * fxOf(player).cooldown);
     // Every attack throws an egg. In FFA only the host runs the eggs (joiners just draw them).
     if (!ffa.active || ffa.isHost) spawnEgg(player, true);
 }
@@ -2225,7 +2235,8 @@ function updatePlayer(player, opponent, frozen) {
 
     // --- Walking ---
     const dir = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
-    player.vx = dir * MOVE_SPEED * fx.speed;
+    const pfx = fxOf(player);
+    player.vx = dir * MOVE_SPEED * pfx.speed;
     // Walking right shows the image normally, walking left flips it
     if (dir !== 0) player.facing = dir;
 
@@ -2245,7 +2256,7 @@ function updatePlayer(player, opponent, frozen) {
     }
 
     // --- Gravity: always pulling down, only ground stops it ---
-    player.vy = Math.min(player.vy + GRAVITY * fx.gravity, MAX_FALL_SPEED);
+    player.vy = Math.min(player.vy + GRAVITY * pfx.gravity, MAX_FALL_SPEED);
     const prevY = player.y;
     const prevBottom = prevY + PLAYER_SIZE;
     player.y += player.vy;
@@ -2587,7 +2598,7 @@ function step(now) {
     stepEggs([player1, player2], (egg, target) => {
         if (match.phase !== 'fight' || target.health <= 0) return;
         if (botMatch) {
-            target.health = Math.max(0, target.health - hitDamage(target.blocking));
+            target.health = Math.max(0, target.health - hitDamage(target.blocking, egg.owner));
             return;
         }
         // Our egg hit them: same as a peck, the other game checks it and takes the damage
@@ -2604,8 +2615,87 @@ function step(now) {
    Admin Abuse events
    ===================================================================== */
 
-function hitDamage(blocking) {
-    return Math.round(ATTACK_DAMAGE * fx.damage * (blocking ? BLOCK_DAMAGE_MULTIPLIER : 1));
+// attacker: whose egg it was (an admin's own Double Damage counts)
+function hitDamage(blocking, attacker = null) {
+    const damage = attacker ? fxOf(attacker).damage : fx.damage;
+    return Math.round(ATTACK_DAMAGE * damage * (blocking ? BLOCK_DAMAGE_MULTIPLIER : 1));
+}
+
+// The effects one bird plays with: the match's effects plus an admin's own
+function fxOf(player) {
+    const own = player && player.myFx;
+    if (!own) return fx;
+    return {
+        gravity: fx.gravity * own.gravity,
+        speed: fx.speed * own.speed,
+        damage: fx.damage * own.damage,
+        cooldown: fx.cooldown * own.cooldown,
+        party: fx.party
+    };
+}
+
+// Admin's own effects only work where nobody else's game checks our moves:
+// practice bot matches and FFA rooms we run ourselves.
+function canUseMyFx() {
+    return isAdmin() && ((botMatch && !ffa.active) || (ffa.active && ffa.isHost));
+}
+
+function applyMyFx() {
+    [player1, player2, ...ffa.players].forEach(p => { p.myFx = null; });
+    if (canUseMyFx() && MY_FX_KEYS.some(key => myEffects[key])) {
+        const bird = ffa.active ? ffaPlayer('host') : me();
+        if (bird) bird.myFx = fxFrom(myEffects);
+    }
+    refreshFxLabel();
+}
+
+function setupMyEffects() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(MY_FX_KEY) || '{}');
+        MY_FX_KEYS.forEach(key => { if (saved[key] === true) myEffects[key] = true; });
+    } catch (e) { /* nothing saved */ }
+    document.querySelectorAll('[data-my-effect]').forEach(box => {
+        box.checked = !!myEffects[box.dataset.myEffect];
+        box.addEventListener('change', () => {
+            if (!isAdmin()) return;
+            myEffects[box.dataset.myEffect] = box.checked;
+            try { localStorage.setItem(MY_FX_KEY, JSON.stringify(myEffects)); } catch (e) { /* storage blocked */ }
+            applyMyFx();
+            const on = MY_FX_KEYS.filter(key => myEffects[key]).map(key => EFFECTS[key].label);
+            showAdminMessage(!on.length ? 'Your effects are off.'
+                : canUseMyFx() ? `Your effects are on: ${on.join(', ')}`
+                : `Saved: ${on.join(', ')}. They turn on in bot matches and FFA rooms you run.`, 'success');
+        });
+    });
+    document.getElementById('room-party-btn').addEventListener('click', toggleRoomParty);
+}
+
+// Party Mode for just the room we're in (no Admin Abuse event needed)
+function toggleRoomParty() {
+    if (!isAdmin()) return;
+    const inBot = botMatch && !ffa.active && match.phase !== 'idle';
+    if (!inBot && !(ffa.active && ffa.isHost)) return;
+    roomParty = !roomParty;
+    if (ffa.active) {
+        ffa.party = fx.party || roomParty;
+        ffaBroadcastState(performance.now()); // everyone in the room sees it right away
+    }
+    refreshFxLabel();
+    renderRoomPowers();
+}
+
+function roomPartyOn() {
+    if (ffa.active) return ffa.party;
+    return fx.party || (botMatch && roomParty);
+}
+
+function refreshFxLabel() {
+    if (!ui.hudFx) return;
+    const room = ffa.active ? { ...(ffa.isHost ? fx : NO_FX), party: ffa.party } : { ...fx, party: roomPartyOn() };
+    const parts = [fxLabel(room)];
+    const mine = ffa.active ? (ffa.isHost ? ffaPlayer('host') : null) : me();
+    if (mine && mine.myFx) parts.push(`You: ${fxLabel({ ...mine.myFx, party: false }, false)}`);
+    ui.hudFx.textContent = parts.filter(Boolean).join(' · ');
 }
 
 function maxJumpRise(gravityScale) {
@@ -2626,14 +2716,16 @@ function fxFrom(effects) {
     return result;
 }
 
-function fxLabel(f) {
+function fxLabel(f, withTitle = true) {
     const names = [];
     if (f.gravity !== 1) names.push(EFFECTS.lowGravity.label);
     if (f.speed !== 1) names.push(EFFECTS.superSpeed.label);
     if (f.damage !== 1) names.push(EFFECTS.doubleDamage.label);
     if (f.cooldown !== 1) names.push(EFFECTS.fastAttacks.label);
-    if (f.party) names.push(EFFECTS.partyMode.label);
-    return names.length ? `Admin Abuse: ${names.join(', ')}` : '';
+    const parts = [];
+    if (names.length) parts.push(withTitle ? `Admin Abuse: ${names.join(', ')}` : names.join(', '));
+    if (f.party) parts.push(EFFECTS.partyMode.label);
+    return parts.join(' · ');
 }
 
 function eventLive(now = Date.now(), earlyMs = 0, lateMs = 0) {
@@ -3270,7 +3362,7 @@ function ffaSpawn(player, index, count) {
     const keep = {
         id: player.id, name: player.name, character: player.character, avatar: player.avatar, uid: player.uid,
         isBot: player.isBot, wins: player.wins, muted: player.muted, ai: player.ai,
-        swing: player.swing, inputSwing: player.inputSwing
+        swing: player.swing, inputSwing: player.inputSwing, myFx: player.myFx
     };
     Object.assign(player, makePlayer(x, facing), keep, { alive: true, frozen: false, input: null });
 }
@@ -3280,11 +3372,12 @@ function ffaStartRound() {
     if (ffa.players.length < 2) return renderFFALobby('Add a bot or wait for someone to join first.');
     simTick = 0;
     fx = currentEventFx();
-    ffa.party = fx.party;
+    ffa.party = fx.party || roomParty;
     ffa.winnerId = null;
     ffa.players.forEach((p, i) => ffaSpawn(p, i, ffa.players.length));
     eggs = [];
     nests = ffa.players.map(p => p.x);
+    applyMyFx();
     match.round += 1;
     match.phase = 'intro';
     match.phaseTime = performance.now();
@@ -3362,7 +3455,7 @@ function ffaStep(now) {
     }
 
     stepEggs(alive, (egg, target) => {
-        if (!roundFrozen) target.health = Math.max(0, target.health - hitDamage(target.blocking));
+        if (!roundFrozen) target.health = Math.max(0, target.health - hitDamage(target.blocking, egg.owner));
     });
 
     if (match.phase === 'fight') {
@@ -3487,6 +3580,10 @@ function renderRoomPowers() {
     const show = isAdmin() && ((ffa.active && ffa.isHost) || inBot);
     section.hidden = !show;
     if (!show) return;
+    const partyBtn = document.getElementById('room-party-btn');
+    partyBtn.textContent = `Party Mode (this room): ${roomParty ? 'On' : 'Off'}`;
+    partyBtn.classList.toggle('btn-primary', roomParty);
+    partyBtn.setAttribute('aria-pressed', String(roomParty));
     document.getElementById('room-powers-all').hidden = inBot;
     document.getElementById('room-powers-title').textContent = inBot ? 'Bot match powers' : `Room powers · FFA ${ffa.code}`;
 
@@ -3699,7 +3796,7 @@ function ffaApplyState(state) {
 function ffaShowGame() {
     ui.gameScreen.classList.add('ffa-mode');
     ui.hudRound.textContent = 'Free For All';
-    ui.hudFx.textContent = fxLabel(ffa.isHost ? fx : { ...NO_FX, party: ffa.party });
+    refreshFxLabel();
     showScreen('game');
     updateChatVisibility();
     if (!loopRunning) {
@@ -3758,6 +3855,7 @@ function leaveFFA(message, quiet = false) {
     clearInterval(ffa.publicTimer);
     eggs = [];
     nests = [];
+    roomParty = false;
     Object.assign(ffa, { active: false, isHost: false, code: '', myId: '', players: [], winnerId: null, welcomed: false, hostVerified: false, public: false, publicTimer: null, countdown: 0, aloneSince: 0 });
     ffa.conns.clear();
     match.phase = 'idle';
@@ -3934,7 +4032,7 @@ function publicFfaTick() {
 }
 
 function drawFFA(now) {
-    drawSky(now, ffa.isHost ? fx.party : ffa.party);
+    drawSky(now, ffa.party);
     drawNests(false);
     ffa.players.filter(p => p.alive).forEach(p => {
         drawBird(p, p.name, p.id === ffa.myId, tagsOf(p.uid));
@@ -4011,7 +4109,7 @@ function drawSky(now, party) {
 }
 
 function draw(now) {
-    drawSky(now, fx.party);
+    drawSky(now, roomPartyOn());
     drawNests(false);
     drawBird(player1, nameOf('p1'), isHost, tagsOf(uidOf('p1')));
     drawBird(player2, nameOf('p2'), !isHost, tagsOf(uidOf('p2')));

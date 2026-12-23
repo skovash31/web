@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
     <!-- Username shown in the corner of every menu -->
@@ -251,6 +251,9 @@
                     <button class="btn btn-small" type="button" data-power-all="*bots:kill">Kill bots</button>
                 </div>
                 <div class="power-buttons">
+                    <button id="room-party-btn" class="btn btn-small" type="button" aria-pressed="false">Party Mode (this room): Off</button>
+                </div>
+                <div class="power-buttons">
                     <button class="btn btn-small" type="button" data-power-all="me:heal">Heal me</button>
                     <button class="btn btn-small" type="button" data-power-all="me:launch">Launch me</button>
                     <button class="btn btn-small" type="button" data-power-all="me:random">Teleport me somewhere</button>
@@ -259,7 +262,18 @@
             </div>
 
             <div class="admin-box">
-                <h3>Admin Abuse event</h3>
+                <h3>My effects (only you)</h3>
+                <p class="admin-stats">Only your bird gets these, nobody else. They work in bot matches and in FFA rooms you're running (not 1v1 vs players, where the other game's anti-cheat would kick you). Change them any time, even mid-round.</p>
+                <div class="abuse-effects">
+                    <label><input type="checkbox" data-my-effect="lowGravity"> Low Gravity</label>
+                    <label><input type="checkbox" data-my-effect="superSpeed"> Super Speed</label>
+                    <label><input type="checkbox" data-my-effect="doubleDamage"> Double Damage</label>
+                    <label><input type="checkbox" data-my-effect="fastAttacks"> Fast Attacks</label>
+                </div>
+            </div>
+
+            <div class="admin-box">
+                <h3>Admin Abuse event (everyone)</h3>
                 <p id="abuse-current" class="admin-stats">No event scheduled.</p>
                 <div class="abuse-effects">
                     <label><input type="checkbox" data-effect="lowGravity" checked> Low Gravity</label>
@@ -305,6 +319,6 @@
     <audio id="main-music" src="../BQX assets/music/Pixel Feathers.mp3" loop></audio>
 
     <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
-    <script type="module" src="game.js?v=4"></script>
+    <script type="module" src="game.js?v=5"></script>
 </body>
 </html>
