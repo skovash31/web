@@ -13,6 +13,6 @@ Game names also determine a unique lowercase `@name` (spaces and punctuation bec
 
 "Play Public FFA" in the lobby drops any signed-in player into a public Free For All room, no host needed. The first player in a room runs it in their browser; rounds start by themselves every few seconds once 2+ birds are in, a bot joins if you're alone, and if the player running the room leaves, everyone moves to a new one automatically. Private FFA rooms with codes are still hosted by the Owner and CoOwner.
 
-## Staff accounts
+## Admin button
 
-Staff emails must be verified (the database rules only trust verified emails). New email sign-ups get a verification email. A staff account that isn't verified yet sees a "Verify email" button in the top-left corner of the game. On phones and tablets, staff get an "Admin" button there instead of the `\` key.
+The Owner and CoOwners get an "Admin" button on the left side of the game (the same as pressing `\`), so the admin panel also works on phones and tablets.
