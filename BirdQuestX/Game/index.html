@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=3">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
     <!-- Username shown in the corner of every menu -->
@@ -17,7 +17,7 @@
         <span id="user-badge-tag" class="staff-tag" hidden></span>
     </button>
 
-    <!-- Admin button (left side): opens the admin panel for the Owner and CoOwners, or verifies a staff email -->
+    <!-- Admin button (left side): opens the admin panel for the Owner and CoOwners -->
     <button id="admin-fab" class="admin-fab" type="button" aria-pressed="false" hidden>Admin</button>
 
     <!-- Profile: picture, name and @name (opens when you press your name in the corner) -->
@@ -34,7 +34,6 @@
                 <button id="avatar-remove-btn" class="btn btn-small btn-ghost" type="button">Remove</button>
                 <div class="avatar-presets" role="group" aria-label="Or use a bird">
                     <button type="button" class="avatar-preset" data-preset="chicken" title="Chicken"><img src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="Chicken"></button>
-                    <button type="button" class="avatar-preset" data-preset="rooster" title="Rooster"><img src="../BQX assets/Game Assets/Birds/Rooster/Rooster Idle.png" alt="Rooster"></button>
                 </div>
             </div>
         </div>
@@ -66,10 +65,6 @@
             <button type="button" class="character-card pixel-art" data-character="chicken">
                 <img src="../BQX assets/Game Assets/Birds/Chicken/Chicken Idle.png" alt="">
                 <span>Chicken</span>
-            </button>
-            <button type="button" class="character-card pixel-art" data-character="rooster">
-                <img src="../BQX assets/Game Assets/Birds/Rooster/Rooster Idle.png" alt="">
-                <span>Rooster</span>
             </button>
         </div>
 
@@ -256,6 +251,9 @@
                     <button class="btn btn-small" type="button" data-power-all="*bots:kill">Kill bots</button>
                 </div>
                 <div class="power-buttons">
+                    <button id="room-party-btn" class="btn btn-small" type="button" aria-pressed="false">Party Mode (this room): Off</button>
+                </div>
+                <div class="power-buttons">
                     <button class="btn btn-small" type="button" data-power-all="me:heal">Heal me</button>
                     <button class="btn btn-small" type="button" data-power-all="me:launch">Launch me</button>
                     <button class="btn btn-small" type="button" data-power-all="me:random">Teleport me somewhere</button>
@@ -264,7 +262,18 @@
             </div>
 
             <div class="admin-box">
-                <h3>Admin Abuse event</h3>
+                <h3>My effects (only you)</h3>
+                <p class="admin-stats">Only your bird gets these, nobody else. They work in bot matches and in FFA rooms you're running (not 1v1 vs players, where the other game's anti-cheat would kick you). Change them any time, even mid-round.</p>
+                <div class="abuse-effects">
+                    <label><input type="checkbox" data-my-effect="lowGravity"> Low Gravity</label>
+                    <label><input type="checkbox" data-my-effect="superSpeed"> Super Speed</label>
+                    <label><input type="checkbox" data-my-effect="doubleDamage"> Double Damage</label>
+                    <label><input type="checkbox" data-my-effect="fastAttacks"> Fast Attacks</label>
+                </div>
+            </div>
+
+            <div class="admin-box">
+                <h3>Admin Abuse event (everyone)</h3>
                 <p id="abuse-current" class="admin-stats">No event scheduled.</p>
                 <div class="abuse-effects">
                     <label><input type="checkbox" data-effect="lowGravity" checked> Low Gravity</label>
@@ -310,6 +319,6 @@
     <audio id="main-music" src="../BQX assets/music/Pixel Feathers.mp3" loop></audio>
 
     <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
-    <script type="module" src="game.js?v=3"></script>
+    <script type="module" src="game.js?v=5"></script>
 </body>
 </html>

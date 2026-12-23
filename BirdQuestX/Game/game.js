@@ -9,14 +9,13 @@ import {
     database,
     onAuthStateChanged,
     ref,
-    sendEmailVerification,
     remove,
     runTransaction,
     serverTimestamp,
     set,
     update,
     updateProfile
-} from "../accounts/firebase.js?v=3";
+} from "../accounts/firebase.js?v=4";
 
 /* =====================================================================
    Config
@@ -46,7 +45,6 @@ const FLOOR_Y = PLATFORMS[0].y;
 const SPAWN = { p1: 100, p2: 650 };
 
 // Combat
-const ATTACK_RANGE = 65;
 const ATTACK_DAMAGE = 12;
 const ATTACK_DURATION = 200;   // ms the attack pose/hitbox stays active
 const ATTACK_COOLDOWN = 450;   // ms before you can attack again
@@ -130,28 +128,17 @@ const AVATAR_MAX = 60000;                 // max characters of a saved picture
 const AVATAR_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 const DEFAULT_AVATAR = ASSETS + 'Game Assets/Birds/Chicken/Chicken Idle.png';
 
-// Every playable bird. "fly" frames play in a loop while the bird is in the air.
-// attack: 'egg' throws an egg forward, anything else is a close-up peck.
-// (The Quail is left out for now; its picture is still in BQX assets.)
+// Every playable bird. The art faces LEFT; the game mirrors it to face right.
+// "fly" frames play in a loop while the bird is in the air. Every attack throws an egg.
 const BIRDS = {
     chicken: {
         name: 'Chicken',
         idle: 'Game Assets/Birds/Chicken/Chicken Idle.png',
         fly: ['Game Assets/Birds/Chicken/Chicken Fly 1.png', 'Game Assets/Birds/Chicken/Chicken Fly 2.png'],
-        pixelArt: true,
-        attack: 'egg'
-    },
-    rooster: {
-        name: 'Rooster',
-        idle: 'Game Assets/Birds/Rooster/Rooster Idle.png',
-        fly: [],
         pixelArt: true
     }
 };
 const FLY_FRAME_TICKS = 6; // switch flying frame 10 times a second
-// Sets which way the bird pictures are turned when drawn. If birds ever look
-// backwards while walking, switch this between 1 and -1.
-const ART_FACING = 1;
 
 // Chicken eggs: fly straight forward until they hit a bird or go too far
 const EGG_SPEED = 9;                                    // px per step
@@ -201,6 +188,10 @@ let fixedTags = {};       // uid -> 'Tester' (set by admins, the player can't tu
 let botMatch = false;     // playing a practice bot instead of a person
 let fx = { ...NO_FX };    // effects for the current match
 let abuseEvent = null;    // the scheduled Admin Abuse event, if any
+const MY_FX_KEY = 'birdQuestXMyEffects';
+const MY_FX_KEYS = ['lowGravity', 'superSpeed', 'doubleDamage', 'fastAttacks'];
+let myEffects = {};       // admin's own effects, only for their own bird (see applyMyFx)
+let roomParty = false;    // Party Mode switched on by an admin for just their room
 const botState = { level: 'normal', nextThink: 0, plan: { dir: 0, jump: false, drop: false }, blockUntil: 0, lastSwingSeen: 0 };
 let opponentUid = null;   // set once the opponent proved their account
 
@@ -250,8 +241,6 @@ let nestImage = null;
 let eggs = [];            // eggs in the air: { owner, swing, dir, x, y, traveled, live }
 let nests = [];           // x of each nest this round (birds start in them)
 
-const throwsEggs = (player) => !!(player && BIRDS[player.character] && BIRDS[player.character].attack === 'egg');
-
 function makePlayer(x, facing) {
     return {
         x,
@@ -268,8 +257,8 @@ function makePlayer(x, facing) {
         attackReadyTick: 0,
         swing: 0,
         swingTick: -9999,
-        hasHitThisSwing: false,
-        keys: { w: false, a: false, s: false, d: false }
+        keys: { w: false, a: false, s: false, d: false },
+        myFx: null        // an admin's own effects (only on their bird)
     };
 }
 
@@ -330,6 +319,7 @@ function init() {
     setupFriends();
     setupAdminPanel();
     setupAbuseAdmin();
+    setupMyEffects();
     setupEvents();
     setupFFA();
     setupChat();
@@ -1311,51 +1301,23 @@ function isAdmin(user = signedInUser) {
     return !!staffRole(user);
 }
 
-// Staff email, whether or not it's been verified yet
-function staffEmailRole(user = signedInUser) {
-    return user ? STAFF[String(user.email || '').toLowerCase()] || null : null;
-}
-
 // The Admin button on the left: always there for staff (phones and tablets have no \ key).
-// A staff account whose email isn't verified yet gets a "Verify email" button instead
-// (the database rules only trust verified emails).
 function updateAdminFab() {
     const fab = ui.adminFab;
     if (!fab) return;
-    const role = staffEmailRole();
-    const needsVerify = !!role && !signedInUser.emailVerified;
-    fab.hidden = !role;
+    fab.hidden = !isAdmin();
     const open = !ui.adminPanel.hidden;
-    fab.textContent = needsVerify ? 'Verify email' : open ? 'Admin: On' : 'Admin: Off';
+    fab.textContent = open ? 'Admin: On' : 'Admin: Off';
     fab.classList.toggle('on', open);
     fab.setAttribute('aria-pressed', String(open));
 }
 
 async function onAdminFab() {
-    const user = signedInUser;
-    if (!user || !staffEmailRole(user)) return;
-    if (!user.emailVerified) return verifyStaffEmail(user);
+    if (!isAdmin()) return;
     if (ui.adminPanel.hidden) openAdminPanel();
     else closeAdminPanel();
 }
 
-async function verifyStaffEmail(user) {
-    try {
-        await user.reload(); // did they already click the link?
-        if (signedInUser !== user) return;
-        if (user.emailVerified) {
-            await user.getIdToken(true); // new sign-in token so the database sees it
-            updateModeNote(user);
-            openAdminPanel();
-            return;
-        }
-        await sendEmailVerification(user);
-        alert(`We sent a link to ${user.email}. Open it, then come back and press "Verify email" again to unlock the admin panel.`);
-    } catch (error) {
-        console.error('Email verification failed:', error);
-        alert(`Couldn't verify your email: ${String(error.message || error).replace('Firebase: ', '')}`);
-    }
-}
 
 // Every tag a player shows: their staff tag (if switched on) and a permanent Tester tag
 function tagsOf(uid) {
@@ -1416,14 +1378,7 @@ function setupAdminPanel() {
     ui.adminFab.addEventListener('click', onAdminFab);
     window.addEventListener('keydown', (e) => {
         if (e.key !== '\\' || e.repeat || isTyping(e)) return;
-        if (!isAdmin()) {
-            // Staff email that isn't verified yet: help them verify it
-            if (staffEmailRole() && !signedInUser.emailVerified) {
-                e.preventDefault();
-                verifyStaffEmail(signedInUser);
-            }
-            return;
-        }
+        if (!isAdmin()) return;
         e.preventDefault();
         if (ui.adminPanel.hidden) openAdminPanel();
         else closeAdminPanel();
@@ -1871,7 +1826,7 @@ function handleNetworkData(data) {
             opponent.blocking = !!data.blocking;
             if (opponent.blocking) guard.oppBlockedAt = performance.now();
             // Health is NOT taken from the opponent: both games count it from checked hits
-            if (guard.swing !== swingBefore && throwsEggs(opponent)) {
+            if (guard.swing !== swingBefore) {
                 opponent.swing = guard.swing;
                 spawnEgg(opponent, false, Math.max(0, data.tick - data.swingTick));
             }
@@ -1954,6 +1909,7 @@ function startMatch() {
     botState.plan = { dir: 0, jump: false, drop: false };
     showScreen('game');
     startRound(1);
+    applyMyFx(); // admin's own effects (only in bot matches)
 
     if (!loopRunning) {
         loopRunning = true;
@@ -1963,8 +1919,8 @@ function startMatch() {
 
 function resetPlayer(player, x, facing) {
     // Attack counters carry over between rounds so old attacks can't be replayed
-    const { character, keys, swing, swingTick } = player;
-    Object.assign(player, makePlayer(x, facing), { character, keys, swing, swingTick });
+    const { character, keys, swing, swingTick, myFx } = player;
+    Object.assign(player, makePlayer(x, facing), { character, keys, swing, swingTick, myFx });
 }
 
 function startRound(round) {
@@ -2089,6 +2045,9 @@ function leaveGame() {
 
 function stopMatch() {
     botMatch = false;
+    roomParty = false;
+    player1.myFx = null;
+    player2.myFx = null;
     setTimeout(() => { updateChatVisibility(); renderRoomPowers(); }, 0);
     match.phase = 'idle';
     match.endReason = null;
@@ -2115,7 +2074,7 @@ function updateHud() {
     ui.hudP1Name.classList.toggle('me', isHost);
     ui.hudP2Name.classList.toggle('me', !isHost);
     ui.hudRound.textContent = `Round ${match.round}`;
-    ui.hudFx.textContent = fxLabel(fx);
+    refreshFxLabel();
     renderPips(ui.hudP1Pips, match.score.p1);
     renderPips(ui.hudP2Pips, match.score.p2);
 }
@@ -2218,10 +2177,9 @@ function tryAttack(player) {
     player.swing += 1;
     player.swingTick = simTick;
     player.attackEndTick = simTick + ATTACK_TICKS;
-    player.attackReadyTick = simTick + Math.round(COOLDOWN_TICKS * fx.cooldown);
-    player.hasHitThisSwing = false;
-    // Chickens throw an egg. In FFA only the host runs the eggs (joiners just draw them).
-    if (throwsEggs(player) && (!ffa.active || ffa.isHost)) spawnEgg(player, true);
+    player.attackReadyTick = simTick + Math.round(COOLDOWN_TICKS * fxOf(player).cooldown);
+    // Every attack throws an egg. In FFA only the host runs the eggs (joiners just draw them).
+    if (!ffa.active || ffa.isHost) spawnEgg(player, true);
 }
 
 // live: this game decides if the egg hits. Eggs we only see (the opponent's) aren't live.
@@ -2277,7 +2235,8 @@ function updatePlayer(player, opponent, frozen) {
 
     // --- Walking ---
     const dir = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
-    player.vx = dir * MOVE_SPEED * fx.speed;
+    const pfx = fxOf(player);
+    player.vx = dir * MOVE_SPEED * pfx.speed;
     // Walking right shows the image normally, walking left flips it
     if (dir !== 0) player.facing = dir;
 
@@ -2297,7 +2256,7 @@ function updatePlayer(player, opponent, frozen) {
     }
 
     // --- Gravity: always pulling down, only ground stops it ---
-    player.vy = Math.min(player.vy + GRAVITY * fx.gravity, MAX_FALL_SPEED);
+    player.vy = Math.min(player.vy + GRAVITY * pfx.gravity, MAX_FALL_SPEED);
     const prevY = player.y;
     const prevBottom = prevY + PLAYER_SIZE;
     player.y += player.vy;
@@ -2349,29 +2308,6 @@ function updatePlayer(player, opponent, frozen) {
 
     if (player.attacking && simTick >= player.attackEndTick) {
         player.attacking = false;
-    }
-}
-
-function checkAttackHit(attacker, target) {
-    if (!attacker.attacking || attacker.hasHitThisSwing || match.phase !== 'fight') return;
-    if (throwsEggs(attacker)) return; // their egg does the hitting
-
-    const dx = target.x - attacker.x;
-    const dy = target.y - attacker.y;
-    const inFront = dx * attacker.facing >= -PLAYER_SIZE / 4; // only hit what you're facing
-
-    if (Math.hypot(dx, dy) <= ATTACK_RANGE && inFront) {
-        attacker.hasHitThisSwing = true;
-        if (botMatch) {
-            // Offline practice: no one to check with, apply the hit right here
-            target.health = Math.max(0, target.health - hitDamage(target.blocking));
-            return;
-        }
-        // Send where we are first so the other game can check the hit was possible.
-        // Damage is never sent: the other game uses its own numbers.
-        sendState(attacker);
-        send({ type: 'hit', match: matchNo, round: match.round, swing: attacker.swing });
-        guard.pendingHits.set(attacker.swing, performance.now());
     }
 }
 
@@ -2514,41 +2450,13 @@ function handleIncomingHit(d) {
         type: 'hitResult', match: matchNo, round: match.round, swing: d.swing, damage, reason
     });
     const mine = me();
-    const opponent = them();
 
     // The host's "Fight!" can start a moment before ours, so allow a little early
     const fighting = match.phase === 'fight' ||
         (match.phase === 'intro' && performance.now() - match.phaseTime > ROUND_INTRO_TIME - 500);
     if (!fighting || mine.health <= 0) return reply(0, 'notFighting');
 
-    if (throwsEggs(opponent)) return checkEggHit(d, reply, mine);
-
-    if (d.swing !== guard.swing || guard.hitSwings.has(d.swing)) {
-        addStrikes(2, 'hit with an attack that was not made');
-        return reply(0, 'badSwing');
-    }
-    const last = guard.last;
-    if (last.tick === null || last.tick - guard.swingTick > ATTACK_TICKS + 2) {
-        addStrikes(2, 'hit after the attack had ended');
-        return reply(0, 'tooLate');
-    }
-
-    // Lag allowance: we were in reach at some point in the last second
-    const facing = opponent.facing;
-    const inReach = guard.myHistory.some(p => {
-        const dx = p.x - last.x;
-        const dy = p.y - last.y;
-        return Math.hypot(dx, dy) <= ATTACK_RANGE + 12 && dx * facing >= -PLAYER_SIZE / 4 - 6;
-    });
-    if (!inReach) {
-        addStrikes(2, 'hit from out of reach');
-        return reply(0, 'outOfRange');
-    }
-
-    guard.hitSwings.add(d.swing);
-    const damage = hitDamage(mine.blocking);
-    mine.health = Math.max(0, mine.health - damage);
-    reply(damage, 'ok');
+    checkEggHit(d, reply, mine);
 }
 
 // The opponent says their egg hit us. The egg flies straight from where they threw it,
@@ -2682,7 +2590,6 @@ function step(now) {
             botThink(opponent, mine);
         }
         updatePlayer(opponent, mine, frozen);
-        checkAttackHit(opponent, mine);
     }
 
     guard.myHistory.push({ x: mine.x, y: mine.y });
@@ -2691,7 +2598,7 @@ function step(now) {
     stepEggs([player1, player2], (egg, target) => {
         if (match.phase !== 'fight' || target.health <= 0) return;
         if (botMatch) {
-            target.health = Math.max(0, target.health - hitDamage(target.blocking));
+            target.health = Math.max(0, target.health - hitDamage(target.blocking, egg.owner));
             return;
         }
         // Our egg hit them: same as a peck, the other game checks it and takes the damage
@@ -2700,7 +2607,6 @@ function step(now) {
         guard.pendingHits.set(egg.swing, performance.now());
     });
 
-    checkAttackHit(mine, opponent);
     if (simTick % STATE_SEND_EVERY === 0) sendState(mine);
     runCheatChecks(now);
 }
@@ -2709,8 +2615,87 @@ function step(now) {
    Admin Abuse events
    ===================================================================== */
 
-function hitDamage(blocking) {
-    return Math.round(ATTACK_DAMAGE * fx.damage * (blocking ? BLOCK_DAMAGE_MULTIPLIER : 1));
+// attacker: whose egg it was (an admin's own Double Damage counts)
+function hitDamage(blocking, attacker = null) {
+    const damage = attacker ? fxOf(attacker).damage : fx.damage;
+    return Math.round(ATTACK_DAMAGE * damage * (blocking ? BLOCK_DAMAGE_MULTIPLIER : 1));
+}
+
+// The effects one bird plays with: the match's effects plus an admin's own
+function fxOf(player) {
+    const own = player && player.myFx;
+    if (!own) return fx;
+    return {
+        gravity: fx.gravity * own.gravity,
+        speed: fx.speed * own.speed,
+        damage: fx.damage * own.damage,
+        cooldown: fx.cooldown * own.cooldown,
+        party: fx.party
+    };
+}
+
+// Admin's own effects only work where nobody else's game checks our moves:
+// practice bot matches and FFA rooms we run ourselves.
+function canUseMyFx() {
+    return isAdmin() && ((botMatch && !ffa.active) || (ffa.active && ffa.isHost));
+}
+
+function applyMyFx() {
+    [player1, player2, ...ffa.players].forEach(p => { p.myFx = null; });
+    if (canUseMyFx() && MY_FX_KEYS.some(key => myEffects[key])) {
+        const bird = ffa.active ? ffaPlayer('host') : me();
+        if (bird) bird.myFx = fxFrom(myEffects);
+    }
+    refreshFxLabel();
+}
+
+function setupMyEffects() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(MY_FX_KEY) || '{}');
+        MY_FX_KEYS.forEach(key => { if (saved[key] === true) myEffects[key] = true; });
+    } catch (e) { /* nothing saved */ }
+    document.querySelectorAll('[data-my-effect]').forEach(box => {
+        box.checked = !!myEffects[box.dataset.myEffect];
+        box.addEventListener('change', () => {
+            if (!isAdmin()) return;
+            myEffects[box.dataset.myEffect] = box.checked;
+            try { localStorage.setItem(MY_FX_KEY, JSON.stringify(myEffects)); } catch (e) { /* storage blocked */ }
+            applyMyFx();
+            const on = MY_FX_KEYS.filter(key => myEffects[key]).map(key => EFFECTS[key].label);
+            showAdminMessage(!on.length ? 'Your effects are off.'
+                : canUseMyFx() ? `Your effects are on: ${on.join(', ')}`
+                : `Saved: ${on.join(', ')}. They turn on in bot matches and FFA rooms you run.`, 'success');
+        });
+    });
+    document.getElementById('room-party-btn').addEventListener('click', toggleRoomParty);
+}
+
+// Party Mode for just the room we're in (no Admin Abuse event needed)
+function toggleRoomParty() {
+    if (!isAdmin()) return;
+    const inBot = botMatch && !ffa.active && match.phase !== 'idle';
+    if (!inBot && !(ffa.active && ffa.isHost)) return;
+    roomParty = !roomParty;
+    if (ffa.active) {
+        ffa.party = fx.party || roomParty;
+        ffaBroadcastState(performance.now()); // everyone in the room sees it right away
+    }
+    refreshFxLabel();
+    renderRoomPowers();
+}
+
+function roomPartyOn() {
+    if (ffa.active) return ffa.party;
+    return fx.party || (botMatch && roomParty);
+}
+
+function refreshFxLabel() {
+    if (!ui.hudFx) return;
+    const room = ffa.active ? { ...(ffa.isHost ? fx : NO_FX), party: ffa.party } : { ...fx, party: roomPartyOn() };
+    const parts = [fxLabel(room)];
+    const mine = ffa.active ? (ffa.isHost ? ffaPlayer('host') : null) : me();
+    if (mine && mine.myFx) parts.push(`You: ${fxLabel({ ...mine.myFx, party: false }, false)}`);
+    ui.hudFx.textContent = parts.filter(Boolean).join(' · ');
 }
 
 function maxJumpRise(gravityScale) {
@@ -2731,14 +2716,16 @@ function fxFrom(effects) {
     return result;
 }
 
-function fxLabel(f) {
+function fxLabel(f, withTitle = true) {
     const names = [];
     if (f.gravity !== 1) names.push(EFFECTS.lowGravity.label);
     if (f.speed !== 1) names.push(EFFECTS.superSpeed.label);
     if (f.damage !== 1) names.push(EFFECTS.doubleDamage.label);
     if (f.cooldown !== 1) names.push(EFFECTS.fastAttacks.label);
-    if (f.party) names.push(EFFECTS.partyMode.label);
-    return names.length ? `Admin Abuse: ${names.join(', ')}` : '';
+    const parts = [];
+    if (names.length) parts.push(withTitle ? `Admin Abuse: ${names.join(', ')}` : names.join(', '));
+    if (f.party) parts.push(EFFECTS.partyMode.label);
+    return parts.join(' · ');
 }
 
 function eventLive(now = Date.now(), earlyMs = 0, lateMs = 0) {
@@ -2925,14 +2912,11 @@ function botThink(bot, target, ai = botState) {
     const plan = ai.plan;
     const dx = target.x - bot.x;
     const dy = target.y - bot.y;
-    const dist = Math.hypot(dx, dy);
 
     // Make a new plan every so often (slower bots think less often)
     if (simTick >= ai.nextThink) {
         ai.nextThink = simTick + level.thinkTicks + Math.floor(Math.random() * level.thinkTicks);
-        // Egg throwers keep some distance, peckers walk right up to you
-        const keepAway = throwsEggs(bot) ? 220 : ATTACK_RANGE - 20;
-        plan.dir = Math.abs(dx) > keepAway ? Math.sign(dx) : 0;
+        plan.dir = Math.abs(dx) > 220 ? Math.sign(dx) : 0; // keep some distance and throw eggs
         if (Math.random() < level.wander) plan.dir = Math.floor(Math.random() * 3) - 1;
         plan.jump = (dy < -40 && Math.abs(dx) < 180) || Math.random() < level.jumpChance;
         plan.drop = dy > 40;
@@ -2948,21 +2932,17 @@ function botThink(bot, target, ai = botState) {
     // Block: decide once each time you start an attack nearby
     if (target.swing !== ai.lastSwingSeen) {
         ai.lastSwingSeen = target.swing;
-        const eggComing = throwsEggs(target) && Math.abs(dy) < PLAYER_SIZE && Math.abs(dx) < EGG_RANGE &&
+        const eggComing = Math.abs(dy) < PLAYER_SIZE && Math.abs(dx) < EGG_RANGE &&
             dx * target.facing < 0; // they're facing us
         if (target.attacking && eggComing && Math.random() < level.blockChance) {
             ai.blockUntil = simTick + Math.ceil(Math.abs(dx) / EGG_SPEED) + 12;
-        } else if (target.attacking && dist < ATTACK_RANGE + 30 && Math.random() < level.blockChance) {
-            ai.blockUntil = simTick + 20;
         }
     }
     bot.blocking = simTick < ai.blockUntil;
 
     // Attack when you're in reach and in front
     const facingTarget = dx * bot.facing >= -PLAYER_SIZE / 4;
-    const inReach = throwsEggs(bot)
-        ? Math.abs(dy) < PLAYER_SIZE * 0.6 && Math.abs(dx) < EGG_RANGE - 40
-        : dist <= ATTACK_RANGE - 5;
+    const inReach = Math.abs(dy) < PLAYER_SIZE * 0.6 && Math.abs(dx) < EGG_RANGE - 40;
     if (!bot.blocking && inReach && facingTarget && Math.random() < level.attackChance) {
         tryAttack(bot);
     }
@@ -3382,7 +3362,7 @@ function ffaSpawn(player, index, count) {
     const keep = {
         id: player.id, name: player.name, character: player.character, avatar: player.avatar, uid: player.uid,
         isBot: player.isBot, wins: player.wins, muted: player.muted, ai: player.ai,
-        swing: player.swing, inputSwing: player.inputSwing
+        swing: player.swing, inputSwing: player.inputSwing, myFx: player.myFx
     };
     Object.assign(player, makePlayer(x, facing), keep, { alive: true, frozen: false, input: null });
 }
@@ -3392,11 +3372,12 @@ function ffaStartRound() {
     if (ffa.players.length < 2) return renderFFALobby('Add a bot or wait for someone to join first.');
     simTick = 0;
     fx = currentEventFx();
-    ffa.party = fx.party;
+    ffa.party = fx.party || roomParty;
     ffa.winnerId = null;
     ffa.players.forEach((p, i) => ffaSpawn(p, i, ffa.players.length));
     eggs = [];
     nests = ffa.players.map(p => p.x);
+    applyMyFx();
     match.round += 1;
     match.phase = 'intro';
     match.phaseTime = performance.now();
@@ -3431,17 +3412,6 @@ function ffaApplyInput(player) {
     if (Number.isFinite(input.swing) && input.swing > player.inputSwing) {
         player.inputSwing = input.swing;
         tryAttack(player);
-    }
-}
-
-function ffaCheckHit(attacker, target) {
-    if (!attacker.attacking || attacker.hasHitThisSwing || !target.alive) return;
-    if (throwsEggs(attacker)) return; // their egg does the hitting
-    const dx = target.x - attacker.x;
-    const dy = target.y - attacker.y;
-    if (Math.hypot(dx, dy) <= ATTACK_RANGE && dx * attacker.facing >= -PLAYER_SIZE / 4) {
-        attacker.hasHitThisSwing = true;
-        target.health = Math.max(0, target.health - hitDamage(target.blocking));
     }
 }
 
@@ -3484,11 +3454,8 @@ function ffaStep(now) {
         updatePlayer(p, FAR_AWAY, frozen); // birds pass through each other in FFA
     }
 
-    if (!roundFrozen) {
-        for (const a of alive) for (const t of alive) if (a !== t && !a.frozen) ffaCheckHit(a, t);
-    }
     stepEggs(alive, (egg, target) => {
-        if (!roundFrozen) target.health = Math.max(0, target.health - hitDamage(target.blocking));
+        if (!roundFrozen) target.health = Math.max(0, target.health - hitDamage(target.blocking, egg.owner));
     });
 
     if (match.phase === 'fight') {
@@ -3613,6 +3580,10 @@ function renderRoomPowers() {
     const show = isAdmin() && ((ffa.active && ffa.isHost) || inBot);
     section.hidden = !show;
     if (!show) return;
+    const partyBtn = document.getElementById('room-party-btn');
+    partyBtn.textContent = `Party Mode (this room): ${roomParty ? 'On' : 'Off'}`;
+    partyBtn.classList.toggle('btn-primary', roomParty);
+    partyBtn.setAttribute('aria-pressed', String(roomParty));
     document.getElementById('room-powers-all').hidden = inBot;
     document.getElementById('room-powers-title').textContent = inBot ? 'Bot match powers' : `Room powers · FFA ${ffa.code}`;
 
@@ -3825,7 +3796,7 @@ function ffaApplyState(state) {
 function ffaShowGame() {
     ui.gameScreen.classList.add('ffa-mode');
     ui.hudRound.textContent = 'Free For All';
-    ui.hudFx.textContent = fxLabel(ffa.isHost ? fx : { ...NO_FX, party: ffa.party });
+    refreshFxLabel();
     showScreen('game');
     updateChatVisibility();
     if (!loopRunning) {
@@ -3884,6 +3855,7 @@ function leaveFFA(message, quiet = false) {
     clearInterval(ffa.publicTimer);
     eggs = [];
     nests = [];
+    roomParty = false;
     Object.assign(ffa, { active: false, isHost: false, code: '', myId: '', players: [], winnerId: null, welcomed: false, hostVerified: false, public: false, publicTimer: null, countdown: 0, aloneSince: 0 });
     ffa.conns.clear();
     match.phase = 'idle';
@@ -4060,7 +4032,7 @@ function publicFfaTick() {
 }
 
 function drawFFA(now) {
-    drawSky(now, ffa.isHost ? fx.party : ffa.party);
+    drawSky(now, ffa.party);
     drawNests(false);
     ffa.players.filter(p => p.alive).forEach(p => {
         drawBird(p, p.name, p.id === ffa.myId, tagsOf(p.uid));
@@ -4137,7 +4109,7 @@ function drawSky(now, party) {
 }
 
 function draw(now) {
-    drawSky(now, fx.party);
+    drawSky(now, roomPartyOn());
     drawNests(false);
     drawBird(player1, nameOf('p1'), isHost, tagsOf(uidOf('p1')));
     drawBird(player2, nameOf('p2'), !isHost, tagsOf(uidOf('p2')));
@@ -4249,12 +4221,10 @@ function drawBird(player, name, isMe, tags = []) {
     } else {
         ctx.translate(x, y);
     }
-    // Turn the picture so it looks forward (see ART_FACING)
+    // The art faces left (-x), so mirror it to face forward
     ctx.save();
-    if (ART_FACING !== 1) {
-        ctx.translate(PLAYER_SIZE, 0);
-        ctx.scale(-1, 1);
-    }
+    ctx.translate(PLAYER_SIZE, 0);
+    ctx.scale(-1, 1);
     if (sprite && sprite.complete && sprite.naturalWidth) {
         ctx.imageSmoothingEnabled = !bird.pixelArt;
         ctx.drawImage(sprite, 0, 0, PLAYER_SIZE, PLAYER_SIZE);
@@ -4273,17 +4243,6 @@ function drawBird(player, name, isMe, tags = []) {
         ctx.arc(PLAYER_SIZE / 2, PLAYER_SIZE / 2, PLAYER_SIZE * 0.62, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-    }
-
-    // Attack swipe in front of the bird (egg throwers show their egg instead)
-    if (attacking && !throwsEggs(player)) {
-        ctx.fillStyle = 'rgba(255, 60, 60, 0.85)';
-        ctx.beginPath();
-        ctx.moveTo(PLAYER_SIZE, PLAYER_SIZE * 0.15);
-        ctx.lineTo(PLAYER_SIZE + 22, PLAYER_SIZE * 0.5);
-        ctx.lineTo(PLAYER_SIZE, PLAYER_SIZE * 0.85);
-        ctx.closePath();
-        ctx.fill();
     }
     ctx.restore();
 
