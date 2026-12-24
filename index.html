@@ -203,6 +203,7 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 .acct .wide{width:100%;padding:10px 15px}
 .acct .alt{width:100%;padding:9px 15px;border-radius:9px;border:2px solid var(--line);font-weight:600}
 .acct .alt:hover{background:var(--line)}
+.acct .forgot{justify-self:start;padding:2px 0;color:var(--mute);font-size:13.5px;font-weight:600;text-decoration:underline}
 .acct .or{margin:12px 0;text-align:center;color:var(--mute);font-size:13px}
 .acct .err{margin:10px 0 0;min-height:1.3em;color:#c62828;font-size:13.5px;font-weight:600}
 .acct .err.ok{color:var(--mute)}
@@ -1043,13 +1044,13 @@ window.idleOS = {
 
 function accountApp(body, win) {
   const box = el("div", "acct"); body.append(box);
-  let tab = "login";
+  let tab = "login", email = "";   // email carries over between logging in and resetting
   const say = (msg, ok) => { const e = $(".err", box); if (e) { e.textContent = msg; e.classList.toggle("ok", !!ok); } };
   const busy = on => box.querySelectorAll("button, input").forEach(c => { c.disabled = on; });
   async function run(job) {
     if (!acct.fb) return say(acct.error || "Still loading, try again in a second.");
     busy(true); say("Working...", true);
-    try { await job(acct.fb); say(""); }
+    try { const done = await job(acct.fb); say(typeof done === "string" ? done : "", true); }
     catch (e) { say(fbError(e)); }
     finally { busy(false); }
   }
@@ -1060,7 +1061,31 @@ function accountApp(body, win) {
     refit(win);
   }
 
+  function drawReset() {
+    box.innerHTML = `<h3>Reset password</h3>
+      <p>We'll email you a link to pick a new one.</p>
+      <form>
+        <label>Email <input type="email" name="email" autocomplete="email" value="${esc(email)}" required></label>
+        <button class="btn wide" type="submit">Send reset link</button>
+        <button class="forgot" type="button" data-back>Back to log in</button>
+      </form>
+      <p class="err" role="alert">${esc(acct.error)}</p>`;
+    const input = $("input", box);
+    $("[data-back]", box).onclick = () => { email = input.value.trim(); tab = "login"; draw(); $("input", box)?.focus(); };
+    $("form", box).onsubmit = e => {
+      e.preventDefault();
+      email = input.value.trim();
+      run(async fb => {
+        // Same answer either way, so nobody can use this to check who has an account
+        try { await fb.sendPasswordResetEmail(fb.auth, email); }
+        catch (err) { if (err?.code !== "auth/user-not-found") throw err; }
+        return "If that email has an account, a reset link is on its way. Check your spam folder too.";
+      }).then(() => refit(win));
+    };
+  }
+
   function drawSignedOut() {
+    if (tab === "reset") return drawReset();
     box.innerHTML = `<h3>${tab === "login" ? "Log in" : "Create an account"}</h3>
       <p>One account for the whole site, Bird Quest X included.</p>
       <div class="seg" role="group" aria-label="Log in or sign up">
@@ -1068,8 +1093,9 @@ function accountApp(body, win) {
         <button type="button" data-tab="signup" aria-pressed="${tab === "signup"}">Sign up</button>
       </div>
       ${tab === "login" ? `<form>
-        <label>Email <input type="email" name="email" autocomplete="email" required></label>
+        <label>Email <input type="email" name="email" autocomplete="email" value="${esc(email)}" required></label>
         <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="forgot" type="button" data-forgot>Forgot your password?</button>
         <button class="btn wide" type="submit">Log in</button>
       </form>` : `<form>
         <label>Name <input type="text" name="name" maxlength="16" autocomplete="nickname" required></label>
@@ -1082,6 +1108,8 @@ function accountApp(body, win) {
       <button class="alt" type="button" data-google>Continue with Google</button>
       <p class="err" role="alert">${esc(acct.error)}</p>`;
     box.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); $("input", box)?.focus(); });
+    const forgot = $("[data-forgot]", box);
+    if (forgot) forgot.onclick = () => { email = $("[name=email]", box).value.trim(); tab = "reset"; draw(); $("input", box)?.focus(); };
     $("form", box).onsubmit = e => {
       e.preventDefault();
       const f = e.target.elements;
