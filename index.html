@@ -930,11 +930,17 @@ const AUTH_ERRORS = {
   "missing-password": "Type your password.", "too-many-requests": "Too many tries. Wait a bit and try again.",
   "network-request-failed": "No connection. Check your internet and try again.",
   "popup-blocked": "Your browser blocked the Google window. Allow pop-ups and try again.",
-  "popup-closed-by-user": "", "cancelled-popup-request": "", "user-disabled": "This account has been turned off."
+  "popup-closed-by-user": "", "cancelled-popup-request": "", "user-disabled": "This account has been turned off.",
+  "unauthorized-domain": `Sign-in isn't turned on for ${location.hostname} yet. The site owner needs to add it in Firebase.`,
+  "operation-not-allowed": "This way of signing in is turned off right now."
 };
 function fbError(e) {
-  const code = (e?.code || (String(e?.message).match(/auth\/([a-z-]+)/) || [])[0] || "").replace("auth/", "");
+  const code = (e?.code || (String(e?.message).match(/auth\/[^)\s]+/) || [])[0] || "").replace("auth/", "");
   if (code in AUTH_ERRORS) return AUTH_ERRORS[code];
+  // The site's key doesn't allow this web address (happens after moving to a new domain)
+  if (/^requests-from-referer-.*-are-blocked/.test(code) || /referer|API_KEY_HTTP_REFERRER_BLOCKED/i.test(e?.message || ""))
+    return `Sign-in isn't allowed from ${location.hostname} yet. The site owner needs to add it to the Firebase key.`;
+  if (code) return `Something went wrong (${code}). Try again.`;
   return String(e?.message || e).replace("Firebase: ", "").replace(/\s*\(auth\/[^)]+\)\.?/, "").replace(/^Error$/, "") || "Something went wrong. Try again.";
 }
 
