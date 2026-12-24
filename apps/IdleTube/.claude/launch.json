@@ -1,0 +1,3 @@
+{"version":"0.0.1","configurations":[
+{"name":"site","runtimeExecutable":"python","runtimeArgs":["-m","http.server","8131","-d",".."],"port":8131},
+{"name":"stub","runtimeExecutable":"node","runtimeArgs":["C:/Users/Gabriel/AppData/Local/Temp/claude/s/211866756322/scratchpad/stub.js"],"port":8132}]}

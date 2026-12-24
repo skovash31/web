@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="A small place for short notes and pictures.">
+<title>Idle Chatter</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <a class="brand" href="#/"><img src="icon.svg" alt="" width="30" height="30"><span>Idle Chatter</span></a>
+  <form class="search" role="search">
+    <input name="q" type="search" placeholder="Search notes, people, #topics" aria-label="Search" maxlength="100" autocomplete="off">
+  </form>
+  <nav id="nav" aria-label="Main"></nav>
+</div></header>
+<div class="layout">
+  <main id="main" tabindex="-1"></main>
+  <aside id="aside" aria-label="Discover"></aside>
+</div>
+<div id="toast" role="status"></div>
+</body>
+</html>

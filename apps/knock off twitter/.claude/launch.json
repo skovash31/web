@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "idle-chatter", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "4321", "--bind", "127.0.0.1"], "port": 4321 }
+  ]
+}
