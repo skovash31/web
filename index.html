@@ -181,6 +181,26 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 .acct .rows .row:last-child{border:0}
 .acct button:disabled{opacity:.6;cursor:wait}
 @media (max-width:640px){#acct .nm{display:none}#acct{padding:0 3px}}
+/* ---------- App Store ---------- */
+.store{padding:18px 22px 22px}
+.store-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px}
+.store h3{margin:0;font-size:22px}
+.store-top p{margin:2px 0 0;color:var(--mute)}
+.store-top input{width:180px;height:34px;padding:0 11px;border-radius:9px;border:2px solid var(--line);background:var(--white);font-size:14px;user-select:text;-webkit-user-select:text}
+.store-top input:focus{outline:0;border-color:var(--pop)}
+.store-list{display:grid;gap:8px}
+.store-app{display:flex;align-items:center;gap:12px;padding:10px;border:2px solid var(--line);border-radius:12px}
+.store-app .tile{width:46px;height:46px}
+.store-app>div:nth-child(2){flex:1;min-width:0}
+.store-app small{display:block;color:var(--mute);font-size:13px}
+.store-btns{display:flex;gap:6px}
+.store-btns .alt{padding:8px 13px;border-radius:9px;border:2px solid var(--line);font-size:14px;font-weight:600}
+.store-btns .alt:hover{background:var(--line)}
+.store-empty{padding:30px 10px 26px;text-align:center}
+.store-empty .tile{width:70px;height:70px;margin:0 auto 12px}
+.store-empty h4{margin:0;font-size:19px}
+.store-empty p{margin:4px 0 0;color:var(--mute)}
+@media (max-width:640px){.store-top{flex-direction:column}.store-top input{width:100%}}
 /* ---------- loading screen ---------- */
 #boot{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:var(--blue);color:var(--ink);transition:opacity .45s ease,visibility .45s;cursor:pointer}
 #boot.done{opacity:0;visibility:hidden}
@@ -234,6 +254,18 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
    ===================================================================== */
 const GAME_LINKS = { birdquest: "BirdQuestX/index.html", catinc: "https://extra.thatoneidlecat.shop/horror%20game/" };
 
+/* =====================================================================
+   APP STORE
+   Apps people can install from the App Store. It's empty for now.
+   Add one per line, like this:
+     { id: "notes", name: "Notes", info: "Write things down", url: "extra/notes.html", emoji: "📝" },
+   - id: short, lowercase, no spaces (must be different from every other app)
+   - url: the page that opens in the app's window
+   - emoji (or image: "path/to/icon.png") is the app's icon
+   ===================================================================== */
+const STORE_APPS = [
+];
+
 (() => {
 "use strict";
 const $ = (s, r = document) => r.querySelector(s);
@@ -262,6 +294,7 @@ const ICON = {
   settings: tile('<g stroke="#07293b" stroke-width="4" stroke-linecap="round"><path d="M15 22H49M15 42H49"/></g><circle cx="25" cy="22" r="7" fill="#03aefe" stroke="#ffffff" stroke-width="3"/><circle cx="40" cy="42" r="7" fill="#03aefe" stroke="#ffffff" stroke-width="3"/>'),
   about: tile('<circle cx="32" cy="19" r="4.500" fill="#03aefe"/><path d="M27 30H33V46M26 46H40" fill="none" stroke="#03aefe" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'),
   account: tile('<circle cx="32" cy="25" r="10" fill="#03aefe"/><path d="M14 51C16 40 24 36 32 36C40 36 48 40 50 51Z" fill="#03aefe"/>'),
+  store: tile('<path d="M17 25H47L44 49H20Z" fill="#03aefe"/><path d="M25 25C25 15 39 15 39 25" fill="none" stroke="#07293b" stroke-width="4" stroke-linecap="round"/><path d="M27 35L37 35M32 30V40" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>'),
   web: tile('<g fill="none" stroke="#07293b" stroke-width="4" stroke-linecap="round"><circle cx="29" cy="29" r="12"/><path d="M38 38L48 48"/></g>')
 };
 
@@ -270,6 +303,7 @@ const APPS = {
   birdquest: { name: "Bird Quest X", info: "Game", w: 720, h: 470, desk: true, mount: needsLink },
   catinc:    { name: "Cat Inc", info: "Game", w: 680, h: 470, desk: true, mount: needsLink },
   account:   { name: "Account", info: "Sign in, sign up or log out", w: 400, h: 560, mount: accountApp },
+  store:     { name: "App Store", info: "Get more apps", w: 560, h: 460, desk: true, mount: storeApp },
   settings:  { name: "Settings", info: "Theme, background, stars, clock and icons", w: 470, h: 440, mount: settingsApp },
   about:     { name: "About", info: "What this is", w: 390, h: 330, mount: aboutApp }
 };
@@ -383,11 +417,15 @@ addEventListener("resize", () => {
 });
 
 /* ---------- desktop icons + taskbar ---------- */
-for (const id in APPS) if (APPS[id].desk) {
-  const b = el("button", "ico", ICON[id] + `<span>${APPS[id].name}</span>`);
-  b.onclick = () => openApp(id);
-  $("#icons").append(b);
+function drawIcons() {
+  $("#icons").replaceChildren(...Object.keys(APPS).filter(id => APPS[id].desk).map(id => {
+    const b = el("button", "ico", ICON[id] + "<span></span>");
+    b.lastChild.textContent = APPS[id].name;
+    b.onclick = () => openApp(id);
+    return b;
+  }));
 }
+drawIcons();
 document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openApp(b.dataset.open));
 
 /* ---------- search ---------- */
@@ -489,6 +527,72 @@ function shrinkImage(f) {
   });
 }
 showWallpaper();
+
+/* ---------- App Store ---------- */
+const BUILT_IN = { ...APPS };
+const storeOk = a => a && /^[a-z0-9-]{1,30}$/.test(a.id) && !(a.id in BUILT_IN) && a.name && a.url;
+const storeIcon = a => a.image
+  ? tile(`<image href="${encodeURI(a.image)}" x="12" y="12" width="40" height="40"/>`)
+  : tile(`<text x="32" y="34" text-anchor="middle" dominant-baseline="middle" font-size="30">${esc(a.emoji || "⭐")}</text>`);
+function installedApps() {
+  let ids = []; try { ids = JSON.parse(localStorage.getItem("idleos.installed") || "[]"); } catch {}
+  return STORE_APPS.filter(a => storeOk(a) && ids.includes(a.id));
+}
+function saveInstalled(ids) {
+  try { localStorage.setItem("idleos.installed", JSON.stringify(ids)); } catch {}
+}
+function addStoreApp(a) {
+  APPS[a.id] = { name: a.name, info: a.info || "App", w: a.w || 720, h: a.h || 480, desk: true, store: true, mount: needsLink };
+  GAME_LINKS[a.id] = a.url;
+  ICON[a.id] = storeIcon(a);
+}
+function install(a) {
+  saveInstalled([...new Set(installedApps().map(x => x.id).concat(a.id))]);
+  addStoreApp(a); drawIcons();
+}
+function uninstall(a) {
+  const w = wins.get(a.id); if (w) closeWin(w);
+  delete APPS[a.id]; delete GAME_LINKS[a.id]; delete ICON[a.id];
+  saveInstalled(installedApps().map(x => x.id).filter(id => id !== a.id));
+  drawIcons();
+}
+
+function storeApp(body, win) {
+  const box = el("div", "store"); body.append(box);
+  box.innerHTML = `<div class="store-top"><div><h3>App Store</h3><p>Get more apps for your desktop.</p></div>
+    <input type="search" placeholder="Search apps" aria-label="Search apps"></div><div class="store-list"></div>`;
+  const list = $(".store-list", box), find = $("input", box);
+  function draw() {
+    const apps = STORE_APPS.filter(storeOk);
+    const t = find.value.trim().toLowerCase();
+    const shown = apps.filter(a => (a.name + " " + (a.info || "")).toLowerCase().includes(t));
+    if (!apps.length) {
+      list.innerHTML = `<div class="store-empty">${ICON.store}<h4>No apps yet</h4><p>New apps will show up here. Check back soon!</p></div>`;
+      find.hidden = true;
+      return;
+    }
+    if (!shown.length) { list.innerHTML = `<div class="store-empty"><h4>No apps found</h4><p>Try another search.</p></div>`; return; }
+    list.replaceChildren(...shown.map(a => {
+      const have = a.id in APPS;
+      const card = el("div", "store-app", storeIcon(a) + `<div><b></b><small></small></div>`);
+      $("b", card).textContent = a.name; $("small", card).textContent = a.info || "";
+      const btns = el("div", "store-btns");
+      if (have) {
+        const open = el("button", "btn", "Open"); open.onclick = () => openApp(a.id);
+        const rm = el("button", "alt", "Remove"); rm.onclick = () => { uninstall(a); draw(); };
+        btns.append(open, rm);
+      } else {
+        const get = el("button", "btn", "Get"); get.onclick = () => { install(a); draw(); };
+        btns.append(get);
+      }
+      card.append(btns);
+      return card;
+    }));
+  }
+  find.oninput = draw;
+  draw();
+  return { focus: find.hidden ? box : find };
+}
 
 /* ---------- Settings ---------- */
 function settingsApp(body) {
@@ -779,6 +883,10 @@ function refit(win) {
 function needsLink(body, win) {
   body.append(el("div", "nolink", `${ICON[win.id]}<h3>${APPS[win.id].name}</h3><p>This game needs to be linked.</p>`));
 }
+
+// Apps installed from the App Store go back on the desktop
+installedApps().forEach(addStoreApp);
+drawIcons();
 
 apply();
 
