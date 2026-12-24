@@ -113,7 +113,8 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 .win header button:hover{background:#ffffffa0}
 .win header svg.g{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .body{flex:1;min-height:0;overflow:auto;position:relative;scrollbar-color:var(--blue) transparent}
-.body iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+/* Safari mis-sizes vw/vh inside a zoomed frame (white gaps), so cancel the desktop zoom on app frames */
+.body iframe{position:absolute;inset:0;width:100%;height:100%;border:0;zoom:var(--unzoom,1)}
 .grip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none}
 .win.max{border-radius:0;border-width:0 0 1px}
 .win.max .grip{display:none}
@@ -382,6 +383,7 @@ function fit() {
   const phone = innerWidth <= 640 || (innerHeight <= 500 && matchMedia("(pointer:coarse)").matches);
   ui = phone ? 1 : clamp(Math.min(innerWidth / 1500, innerHeight / 900), .9, 1.3) * k;
   $("#os").style.zoom = ui;
+  $("#os").style.setProperty("--unzoom", 1 / ui);
   const boot = $("#boot"); if (boot) boot.style.zoom = ui;
 }
 fit();
@@ -445,7 +447,7 @@ function toggleFull(target) {
 document.addEventListener("fullscreenchange", () => {
   const f = document.fullscreenElement;
   // the desktop is zoomed to fit the screen; a full-screen window shouldn't be zoomed twice
-  document.querySelectorAll(".win").forEach(w => { w.style.zoom = w === f ? String(1 / ui) : ""; });
+  document.querySelectorAll(".win").forEach(w => { w.style.zoom = w === f ? String(1 / ui) : ""; w.style.setProperty("--unzoom", w === f ? "1" : ""); });
   $("#fullBtn").setAttribute("aria-label", f === document.documentElement ? "Exit full screen" : "Full screen");
   $("#fullBtn").title = $("#fullBtn").getAttribute("aria-label");
   document.querySelectorAll(".win .fs").forEach(b => {
