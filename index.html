@@ -68,6 +68,13 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 #top{position:absolute;top:0;right:0;height:var(--top);padding:0 16px;display:flex;align-items:center;gap:18px;font-size:14px;font-weight:600;color:var(--ink)}
 #top b{font-weight:700;letter-spacing:.04em}
 #clock{font-variant-numeric:tabular-nums}
+#fullBtn{width:30px;height:28px;border-radius:8px;display:grid;place-items:center}
+#fullBtn:hover{background:#ffffff80}
+#fullBtn svg,.win header .fs svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* one window filling the whole screen */
+.win:fullscreen{inset:0!important;width:100%!important;height:100%!important;border:0;border-radius:0;animation:none}
+.win:fullscreen .grip{display:none}
+.win:fullscreen::backdrop{background:#000}
 #batt{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
 #cell{width:24px;height:12px;border:1.5px solid var(--ink);border-radius:4px;padding:1.5px;position:relative}
 #cell::after{content:"";position:absolute;right:-4px;top:2.5px;width:2px;height:4px;border-radius:0 2px 2px 0;background:var(--ink)}
@@ -231,6 +238,7 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
   <nav id="icons" aria-label="Apps"></nav>
   <div id="top">
     <button id="acct" type="button" aria-label="Account"><span class="av"></span><span class="nm">Sign in</span></button>
+    <button id="fullBtn" type="button" aria-label="Full screen" title="Full screen" hidden><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 5V1.5H5M9 1.5H12.5V5M12.5 9V12.5H9M5 12.5H1.5V9"/></svg></button>
     <span id="clock"></span>
     <span id="batt" hidden><span id="cell"><i></i></span><span id="pct"></span></span>
     <b>IDLE OS</b>
@@ -310,6 +318,7 @@ const APPS = {
 
 /* ---------- window manager ---------- */
 const wins = new Map();
+const canFull = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
 let active = null, z = 10, spawn = 0;
 let ui = 1;
 /* scale the whole desktop to the screen; phones use their own layout at normal size */
@@ -331,6 +340,7 @@ function openApp(id) {
   node.setAttribute("role", "dialog");
   node.setAttribute("aria-label", app.name);
   node.innerHTML = `<header>${ICON[id]}<h2>${app.name}</h2>
+    ${canFull ? `<button class="fs" aria-label="Full screen" title="Full screen">${glyph("M1.5 5V1.5H5M9 1.5H12.5V5M12.5 9V12.5H9M5 12.5H1.5V9")}</button>` : ""}
     <button class="mn" aria-label="Minimize">${glyph("M2 7H12")}</button>
     <button class="mx" aria-label="Maximize">${glyph("M2.500 2.500H11.500V11.500H2.500Z")}</button>
     <button class="cl" aria-label="Close">${glyph("M3 3L11 11M11 3L3 11")}</button></header><div class="body"></div><div class="grip"></div>`;
@@ -351,6 +361,7 @@ function openApp(id) {
   });
   head.addEventListener("dblclick", e => { if (!e.target.closest("button")) toggleMax(win); });
   $(".mn", node).onclick = () => minimize(win);
+  if (canFull) $(".fs", node).onclick = () => toggleFull(node);
   $(".mx", node).onclick = () => toggleMax(win);
   $(".cl", node).onclick = () => closeWin(win);
   node.addEventListener("pointerdown", () => { if (active !== win) focusWin(win, true); });
@@ -367,6 +378,24 @@ function openApp(id) {
   }
   focusWin(win);
 }
+/* ---------- full screen ---------- */
+function toggleFull(target) {
+  if (document.fullscreenElement) { const was = document.fullscreenElement; document.exitFullscreen().catch(() => {}); if (was === target) return; }
+  const go = () => target.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+  document.fullscreenElement ? setTimeout(go, 150) : go();
+}
+document.addEventListener("fullscreenchange", () => {
+  const f = document.fullscreenElement;
+  // the desktop is zoomed to fit the screen; a full-screen window shouldn't be zoomed twice
+  document.querySelectorAll(".win").forEach(w => { w.style.zoom = w === f ? String(1 / ui) : ""; });
+  $("#fullBtn").setAttribute("aria-label", f === document.documentElement ? "Exit full screen" : "Full screen");
+  $("#fullBtn").title = $("#fullBtn").getAttribute("aria-label");
+  document.querySelectorAll(".win .fs").forEach(b => {
+    const on = b.closest(".win") === f;
+    b.setAttribute("aria-label", on ? "Exit full screen" : "Full screen"); b.title = b.getAttribute("aria-label");
+  });
+});
+
 function drag(handle, win, move) {
   handle.addEventListener("pointerdown", e => {
     if (e.button || e.target.closest("button")) return;
@@ -399,7 +428,7 @@ function nextWin() {
   const up = [...wins.values()].filter(w => !w.min).sort((a, b) => b.node.style.zIndex - a.node.style.zIndex)[0];
   up ? focusWin(up) : setActive(null);
 }
-function minimize(win) { win.min = true; win.node.hidden = true; win.app?.pause?.(); if (active === win) nextWin(); else drawRun(); }
+function minimize(win) { if (document.fullscreenElement === win.node) document.exitFullscreen().catch(() => {}); win.min = true; win.node.hidden = true; win.app?.pause?.(); if (active === win) nextWin(); else drawRun(); }
 function closeWin(win) { win.app?.destroy?.(); win.node.remove(); wins.delete(win.id); if (active === win) { active = null; nextWin(); } drawRun(); }
 function drawRun() {
   $("#run").replaceChildren(...[...wins.values()].map(win => {
@@ -426,6 +455,7 @@ function drawIcons() {
   }));
 }
 drawIcons();
+if (canFull) { $("#fullBtn").hidden = false; $("#fullBtn").onclick = () => toggleFull(document.documentElement); }
 document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openApp(b.dataset.open));
 
 /* ---------- search ---------- */
