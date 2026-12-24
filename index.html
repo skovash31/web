@@ -222,6 +222,71 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 #boot small{position:absolute;bottom:20px;font-size:12.5px;color:var(--mute)}
 @media (prefers-reduced-motion:reduce){#boot .logo{animation:none}}
 .still *,.still *::before,.still *::after{animation:none!important;transition:none!important}
+
+/* =====================================================================
+   House style: flat and bold like the ID logo. Dark outlines, hard
+   offset shadows, small consistent corners, buttons that press in.
+   ===================================================================== */
+:root{--edge:#07293b;--r:6px;--hard:4px 4px 0 var(--edge)}
+html[data-theme=dark]{--edge:#000}
+html[data-theme=mono]{--edge:#16191d}
+
+/* windows */
+.win{border:2px solid var(--edge);border-radius:var(--r);box-shadow:6px 6px 0 var(--edge);animation-duration:.12s}
+.win.active{border-color:var(--edge)}
+@keyframes open{from{opacity:0;transform:translateY(6px)}}
+.win header{height:38px;border-bottom:2px solid var(--edge);padding:0 4px 0 10px}
+.win h2{font-size:14px;font-weight:700;letter-spacing:.01em}
+.win header button{width:30px;height:26px;border-radius:4px}
+.win.max,.win:fullscreen{box-shadow:none;border-radius:0}
+.win.max{border-width:0 0 2px}
+
+/* desktop icons: square highlight instead of a soft blob */
+.ico{border-radius:var(--r);border:2px solid transparent;font-weight:700;font-size:13px}
+.ico:hover{background:#ffffff40;border-color:var(--edge)}
+.ico .tile,.ico:hover .tile{transition:none;transform:none}
+.ico:active{transform:translate(1px,1px)}
+#os.custom .ico span:last-child{border-radius:3px;border:1.5px solid var(--edge)}
+
+/* taskbar + top bar */
+#task{border-top:2px solid var(--edge);gap:4px}
+#task>button,#run button{border-radius:4px;border:2px solid transparent;height:32px}
+#task>button:hover,#run button:hover{background:transparent;border-color:var(--edge)}
+#run button.on{background:var(--white);border-color:var(--edge);box-shadow:2px 2px 0 var(--edge)}
+#q{border-radius:4px;border:2px solid var(--edge)}
+#top{font-weight:700}
+#top .brand{display:flex;align-items:center;gap:7px}
+#top .brand img{width:22px;height:22px;border-radius:50%;display:block}
+#acct{border-radius:4px;border:2px solid var(--edge);background:var(--white);height:28px}
+#acct:hover{background:var(--yellow)}
+#fullBtn{border-radius:4px;border:2px solid transparent}
+#fullBtn:hover{background:transparent;border-color:var(--edge)}
+#found{border:2px solid var(--edge);border-radius:var(--r);box-shadow:var(--hard)}
+#found button{border-radius:4px}
+#found button.sel{background:var(--yellow)}
+
+/* controls */
+.btn,.acct .alt,.store-btns .alt{border-radius:4px;border:2px solid var(--edge);box-shadow:2px 2px 0 var(--edge);transition:transform .06s,box-shadow .06s}
+.btn:hover,.acct .alt:hover,.store-btns .alt:hover{background:var(--yellow);filter:brightness(1.05)}
+.btn:active,.acct .alt:active,.store-btns .alt:active{transform:translate(2px,2px);box-shadow:0 0 0 var(--edge)}
+.acct .alt,.store-btns .alt{background:var(--white)}
+.seg{border-radius:4px;border:2px solid var(--edge);padding:2px}
+.seg button{border-radius:2px;font-weight:600}
+.sw{border:2px solid var(--edge);border-radius:4px}
+.sw::after{border-radius:2px;background:var(--edge);top:3px}
+.sw[aria-checked=true]::after{background:var(--white)}
+.swatches button{border:2px solid var(--edge);box-shadow:none}
+.swatches button[aria-pressed=true]{box-shadow:0 0 0 2px var(--white),0 0 0 4px var(--edge)}
+.bgpick input[type=color]{border:2px solid var(--edge);border-radius:4px}
+.acct input,.store-top input{border-radius:4px;border:2px solid var(--edge)}
+.store-app{border-radius:var(--r);border:2px solid var(--edge)}
+.row{border-bottom:2px dashed var(--line)}
+
+/* loading screen: just the logo and a plain bar */
+#boot .logo img{filter:none}
+#boot .track{border-radius:3px;border:2px solid var(--edge);height:14px;padding:0}
+#boot .fill{border-radius:0}
+#boot h1{letter-spacing:.12em}
 </style>
 </head>
 <body>
@@ -242,7 +307,7 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
     <button id="fullBtn" type="button" aria-label="Full screen" title="Full screen" hidden><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 5V1.5H5M9 1.5H12.5V5M12.5 9V12.5H9M5 12.5H1.5V9"/></svg></button>
     <span id="clock"></span>
     <span id="batt" hidden><span id="cell"><i></i></span><span id="pct"></span></span>
-    <b>IDLE OS</b>
+    <span class="brand"><img src="/logo.png" alt=""><b>IDLE OS</b></span>
   </div>
   <main id="wins"></main>
   <div id="found" hidden></div>
