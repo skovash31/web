@@ -1,7 +1,6 @@
 /* Pages, routing and everything that is not the player. */
 (function () {
   const S = Store.data, main = document.getElementById('main'), dlg = document.getElementById('dlg'), $ = (q, r = document) => r.querySelector(q);
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const enc = encodeURIComponent, time = Player.time;
   let videos = [], uploads = [], cleanup = [], topic = '', keepWide = false, waiting = false;
@@ -24,24 +23,12 @@
   /* ---------- cards ---------- */
   function card(v) {
     const p = S.progress[v.id], d = v.duration, n = S.plays[v.id];
-    const pic = v.scene ? '<canvas width="480" height="270"></canvas>' : v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : `<video src="${esc(v.src)}#t=1" preload="metadata" muted playsinline></video>`;
+    const pic = v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : `<video src="${esc(v.src)}#t=1" preload="metadata" muted playsinline></video>`;
     return `<article class="card" data-id="${esc(v.id)}"><a class="thumb" href="#/watch/${enc(v.id)}" tabindex="-1" aria-hidden="true">${pic}${d ? `<span class="len">${time(d)}</span>` : ''}${p && d ? `<span class="seen" style="width:${p / d * 100}%"></span>` : ''}</a>
       <div class="info">${avatar(v.channel)}<div><h3><a href="#/watch/${enc(v.id)}">${esc(v.title)}</a></h3><p><a href="${chanLink(v.channel)}">${esc(v.channel)}</a>${n ? ` · Played ${n === 1 ? 'once' : n + ' times'}` : ''}${v.blob ? ' · Only on this device' : ''}</p></div></div></article>`;
   }
   const grid = list => `<div class="grid">${list.map(card).join('')}</div>`;
   const empty = (h, p, btn = '') => `<div class="empty"><h2>${h}</h2><p>${p}</p>${btn}</div>`;
-
-  /* Draw thumbnails, and play them while the pointer is over the card. */
-  function wire(root = main) {
-    root.querySelectorAll('.card').forEach(el => {
-      const v = find(el.dataset.id), cv = $('canvas', el); if (!v || !cv) return;
-      Scenes.draw(v.scene, cv, v.poster);
-      let raf;
-      const stop = () => { cancelAnimationFrame(raf); raf = 0; Scenes.draw(v.scene, cv, v.poster); };
-      el.onmouseenter = () => { if (calm.matches || raf) return; const t0 = performance.now(); const f = n => { Scenes.draw(v.scene, cv, (v.poster + (n - t0) / 1000) % v.duration); raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); };
-      el.onmouseleave = stop; cleanup.push(() => cancelAnimationFrame(raf));
-    });
-  }
 
   /* ---------- pages ---------- */
   const pages = {
@@ -52,7 +39,7 @@
       if (!videos.length) { main.innerHTML = empty('No videos yet', 'Upload the first one and it will show up here.', '<a class="btn sun" href="#/upload">Upload a video</a>'); return; }
       main.innerHTML = `<h1 class="vh">Videos</h1>
         <div class="topics" role="group" aria-label="Topics">${['', ...topics].map(t => `<button class="btn" data-t="${esc(t)}" aria-pressed="${t === topic}">${esc(t || 'Everything')}</button>`).join('')}</div><div id="list"></div>`;
-      const list = () => { $('#list').innerHTML = grid(videos.filter(v => !topic || v.topic === topic)); wire($('#list')); };
+      const list = () => { $('#list').innerHTML = grid(videos.filter(v => !topic || v.topic === topic)); };
       main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { topic = b.dataset.t; main.querySelectorAll('[data-t]').forEach(x => x.setAttribute('aria-pressed', x === b)); list(); });
       list();
     },
@@ -65,7 +52,6 @@
         return { v, s: words.every(w => a.includes(w) || b.includes(w)) ? 1 + words.filter(w => a.includes(w)).length : 0 };
       }).filter(x => x.s).sort((a, b) => b.s - a.s).map(x => x.v);
       main.innerHTML = `<div class="head"><h1>Results for “${esc(q)}”</h1></div>${hits.length ? grid(hits) : empty('No matches', 'Try fewer or different words, or browse everything on the home page.', '<a class="btn" href="#/">Browse everything</a>')}`;
-      wire();
     },
 
     channel(name) {
@@ -73,13 +59,12 @@
       document.title = `${name} – Idle Tube`;
       main.innerHTML = `<div class="head row between"><div class="row" style="gap:20px">${avatar(name, 'big')}<div><h1>${esc(name)}</h1><p class="meta">${list.length} video${list.length === 1 ? '' : 's'}</p></div></div>${own ? '<a class="btn sun" href="#/upload">Upload a video</a>' : follow(name)}</div>
         ${list.length ? grid(list) : empty('No videos here', own ? 'Your uploads will show up on this page.' : 'This channel has nothing to watch.')}`;
-      wireFollow(); wire();
+      wireFollow();
     },
 
     following() {
       const list = videos.filter(v => S.follows.includes(v.channel));
       main.innerHTML = `<div class="head"><h1>Following</h1></div>${S.follows.length ? `<div class="topics">${S.follows.map(n => `<a class="btn" href="${chanLink(n)}">${esc(n)}</a>`).join('')}</div>${grid(list)}` : empty('You are not following anyone yet', 'Follow a channel from any video and its uploads collect here.', '<a class="btn sun" href="#/">Find something to follow</a>')}`;
-      wire();
     },
 
     library() {
@@ -92,14 +77,11 @@
         ${sec('Your uploads', mine, chanLink(me()), 'Nothing uploaded yet.')}
         <section class="section form"><h2>Settings</h2><br>
           ${Account.user ? '<p>Your channel uses your account name. <button class="link" id="acctLink">Open account</button></p><br>' : `<form id="nameForm"><label class="field">Your channel name<input name="n" maxlength="40" required value="${esc(S.name)}"></label></form>`}
-          <label class="check"><input type="checkbox" id="ai" ${S.autoIdle ? 'checked' : ''}> Start idle mode after three minutes without activity</label><br>
           <div class="row"><button class="btn" id="theme">Switch to ${isDark() ? 'light' : 'dark'} colours</button><button class="btn bad" id="wipe">Clear history</button></div>
           <br>${Account.user ? '' : '<p class="meta">Your library is saved in this browser. <button class="link" id="acctLink">Sign in</button> to keep it with your account.</p>'}</section>`;
-      wire();
       $('#acctLink').onclick = () => Account.show();
       if ($('#nameForm')) $('#nameForm').onsubmit = e => e.preventDefault();
       if ($('#nameForm')) $('#nameForm input').onchange = e => { const n = e.target.value.trim(); if (!n) { e.target.value = S.name; return; } S.name = n; Store.save(); load(); route(); toast('Channel name saved'); };
-      $('#ai').onchange = e => { S.autoIdle = e.target.checked; Store.save(); };
       $('#theme').onclick = () => { S.theme = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = S.theme; Store.save(); $('#theme').textContent = `Switch to ${isDark() ? 'light' : 'dark'} colours`; };
       $('#wipe').onclick = () => { S.history = []; S.progress = {}; S.plays = {}; Store.save(); route(); toast('History cleared'); };
     },
@@ -110,7 +92,6 @@
       const list = pick(src), title = kind === 'history' ? 'History' : kind === 'liked' ? 'Liked' : name;
       main.innerHTML = `<div class="head row between"><h1>${esc(title)}</h1>${kind === 'list' && name !== 'Watch later' ? '<button class="btn bad" id="dl">Delete list</button>' : ''}</div>${list.length ? grid(list) : empty('Nothing here', 'Videos you add will show up on this page.')}`;
       if ($('#dl')) $('#dl').onclick = () => ask(`Delete “${name}”?`, 'The videos themselves stay where they are.', 'Delete list', () => { delete S.lists[name]; Store.save(); location.hash = '#/library'; });
-      wire();
     },
 
     watch(id) {
@@ -133,7 +114,7 @@
           <p class="desc">${esc(v.desc) || '<span class="meta">No description.</span>'}</p>
           <section class="comments"><h2>Notes</h2><p class="meta">Notes are private. Only you can see them.</p><form><input name="c" maxlength="1000" required placeholder="Add a note" aria-label="Add a note" autocomplete="off"><button class="btn sun">Add</button></form><ul></ul></section></div>
         <aside class="side" ${next.length ? "" : "hidden"}><div class="row between"><h2>Up next</h2><label class="check"><input type="checkbox" id="auto" ${S.autoplay ? 'checked' : ''}> Autoplay</label></div><ul class="next">${next.map(x => `<li>${card(x)}</li>`).join('')}</ul></aside></div>`;
-      wire(); wireFollow();
+      wireFollow();
       const like = () => { const y = S.likes.includes(id), b = $('#like'); b.textContent = y ? 'Liked' : 'Like'; b.setAttribute('aria-pressed', y); };
       like(); $('#like').onclick = () => { Store.toggle(S.likes, id); like(); };
       $('#saveTo').onclick = () => saveDialog(id);
@@ -297,35 +278,6 @@
       Store.forget(v.id); toast('Video removed'); after();
     });
   }
-
-  /* ---------- idle mode: scenes drift past with a clock until you move ---------- */
-  let last = Date.now();
-  function idle() {
-    if ($('.idle')) return;
-    if (dlg.open) dlg.close();
-    const m = $('.stage [data-a=play]'); if (m && !$('.stage').classList.contains('paused')) m.click();
-    const box = document.createElement('section'); box.className = 'idle'; box.tabIndex = -1; box.setAttribute('aria-label', 'Idle mode. Press any key to leave.');
-    box.innerHTML = '<canvas width="1600" height="900"></canvas><canvas width="1600" height="900"></canvas><div><time></time></div>';
-    document.body.append(box); const back = document.activeElement; box.focus();
-    const cs = box.querySelectorAll('canvas'), order = Scenes.videos.slice().sort(() => Math.random() - .5), began = performance.now(), HOLD = 40;
-    let raf, turn = -1, shown = [null, null], origin;
-    const frame = now => {
-      const s = Math.max(0, now - began) / 1000, n = Math.floor(s / HOLD);
-      if (n !== turn) { turn = n; const v = order[n % order.length]; shown[n % 2] = { v, from: s }; cs[n % 2].classList.add('on'); cs[1 - n % 2].classList.remove('on'); }
-      const into = s - n * HOLD;
-      shown.forEach((x, k) => { if (x && (k === n % 2 || into < 3)) Scenes.draw(x.v.scene, cs[k], x.v.poster + (calm.matches ? 0 : s - x.from)); });
-      $('time', box).textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    const ac = new AbortController(), o = { signal: ac.signal, capture: true };
-    const leave = e => { if (e) { e.preventDefault(); e.stopPropagation(); } ac.abort(); cancelAnimationFrame(raf); box.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (back && back.focus) back.focus({ preventScroll: true }); last = Date.now(); };
-    addEventListener('keydown', leave, o); addEventListener('click', leave, o); addEventListener('hashchange', () => leave(), o);
-    addEventListener('pointermove', e => { if (performance.now() - began < 1500) return; origin ||= [e.clientX, e.clientY]; if (Math.hypot(e.clientX - origin[0], e.clientY - origin[1]) > 25) leave(); }, o);
-  }
-  $('#idleBtn').onclick = e => { e.stopPropagation(); idle(); document.documentElement.requestFullscreen?.().catch(() => {}); };
-  for (const ev of ['pointermove', 'keydown', 'pointerdown', 'scroll', 'wheel']) addEventListener(ev, () => last = Date.now(), { passive: true });
-  setInterval(() => { if (S.autoIdle && !document.hidden && !dlg.open && !/^#\/(watch|upload|edit)/.test(location.hash) && Date.now() - last > 180000) idle(); }, 5000);
 
   /* ---------- routing ---------- */
   function route(first) {

@@ -1,4 +1,4 @@
-/* The video player. Works with real video files and with drawn scenes. */
+/* The video player. */
 (function () {
   const I = {
     play: '<path d="M7 4.5v15l12-7.5z"/>',
@@ -19,16 +19,15 @@
 
   function create(host, video, opts) {
     const S = Store.data, off = new AbortController(), on = (el, ev, fn) => el.addEventListener(ev, fn, { signal: off.signal });
-    let m, el, sleepAt = 0, hideT, saved = 0;
-    if (video.scene) { m = new Scenes.SceneMedia(video); el = m.el; }
-    else { m = el = document.createElement('video'); m.src = video.url || video.src; m.playsInline = true; m.preload = 'metadata'; if (video.thumb) m.poster = video.thumb; }
+    let sleepAt = 0, hideT, saved = 0;
+    const m = document.createElement('video'), el = m; m.src = video.url || video.src; m.playsInline = true; m.preload = 'metadata'; if (video.thumb) m.poster = video.thumb;
 
     host.innerHTML = `<div class="stage" tabindex="0" aria-label="Video player">
       <button class="bigplay" aria-label="Play">${svg('play')}</button>
       <p class="playerr" hidden></p>
       <div class="controls">
         <div class="seekwrap"><input class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Seek">
-          <div class="peek" hidden>${video.scene ? '<canvas width="192" height="108"></canvas>' : ''}<span></span></div></div>
+          <div class="peek" hidden><span></span></div></div>
         <div class="bar">
           <button data-a="play" aria-label="Play">${svg('play')}</button>
           <button data-a="mute" aria-label="Mute">${svg('vol')}</button>
@@ -93,7 +92,6 @@
     on(seek, 'pointermove', e => {
       const r = seek.getBoundingClientRect(), p = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), t = p * dur();
       peek.hidden = !dur(); peek.style.left = Math.min(r.width - 90, Math.max(90, p * r.width)) + 'px'; peek.lastElementChild.textContent = time(t);
-      if (video.scene) Scenes.draw(video.scene, peek.querySelector('canvas'), t);
     });
     on(seek, 'pointerleave', () => peek.hidden = true);
     for (const ev of ['play', 'pause', 'volumechange']) on(m, ev, state);
@@ -107,7 +105,7 @@
     on(m, 'ended', () => { delete S.progress[video.id]; Store.save(); opts.onEnded && opts.onEnded(); });
     on(m, 'error', () => { const p = $('.playerr'); p.hidden = false; p.textContent = 'This video could not be loaded. Check that the file exists and is an MP4 or WebM.'; $('.bigplay').hidden = true; });
     on(document, 'keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || document.querySelector('.idle')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
       const tag = e.target.tagName, k = e.key.toLowerCase();
       if (/^(TEXTAREA|SELECT)$/.test(tag) || (tag === 'INPUT' && e.target.type !== 'range')) return;
       if (k === ' ' && /^(BUTTON|A)$/.test(tag)) return;
@@ -119,14 +117,14 @@
     });
 
     const begin = () => { const p = S.progress[video.id]; if (p && p < dur() - 5) m.currentTime = p; paint(); };
-    if (video.scene) begin(); else on(m, 'loadedmetadata', begin);
+    on(m, 'loadedmetadata', begin);
     state(); paint();
     /* Browsers block sound until the visitor has interacted with the page. */
     if (!navigator.userActivation || navigator.userActivation.hasBeenActive) m.play().catch(() => {});
 
     return {
       media: m,
-      destroy() { keep(); off.abort(); clearTimeout(hideT); if (m.destroy) m.destroy(); else { m.pause(); m.removeAttribute('src'); m.load(); } }
+      destroy() { keep(); off.abort(); clearTimeout(hideT); m.pause(); m.removeAttribute('src'); m.load(); }
     };
   }
   window.Player = { create, time };

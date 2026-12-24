@@ -3,7 +3,7 @@
    and account.js keeps that copy in step with the cloud. */
 (function () {
   const KEY = 'idletube';
-  const fresh = () => ({ name: 'You', follows: [], likes: [], lists: { 'Watch later': [] }, history: [], progress: {}, plays: {}, comments: {}, theme: '', autoplay: true, autoIdle: true, volume: .7 });
+  const fresh = () => ({ name: 'You', follows: [], likes: [], lists: { 'Watch later': [] }, history: [], progress: {}, plays: {}, comments: {}, theme: '', autoplay: true, volume: .7 });
   const data = {};
   let key = KEY, at = 0, synced = 0, last = '';
 
