@@ -11,11 +11,20 @@
     'network-request-failed': 'No connection. Check your internet and try again.', 'popup-blocked': 'Your browser blocked the Google window. Allow pop-ups and try again.',
     'popup-closed-by-user': '', 'cancelled-popup-request': '', 'user-disabled': 'This account has been turned off.'
   };
+  /* One-way codes for the Owner and CoOwners, the same as in IDLE OS. This only shows
+     the staff buttons; the database and storage rules decide what they can do. */
+  const STAFF = ['bb76fafa3d5cd9397a18faacfde7f4237f5d1c0201e62118b549f8d1c3e5fbb3', 'c4df231c9c7d527818f08586b223fddf965771a84187ac930483c2ee5b226339', 'f9161ea75107a674febeddf2155b18357f6d0af54afb93496522f7441ed409b0'];
+  async function isStaff(u) {
+    if (!u.email || !u.emailVerified || !crypto.subtle) return false;
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('idleos:' + u.email.trim().toLowerCase()));
+    return STAFF.includes([...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''));
+  }
   const why = e => { const c = String(e?.code || '').replace('auth/', ''); return c in ERRORS ? ERRORS[c] : 'Something went wrong. Try again.'; };
   let fb, failed = false, profile = null, picture = '', cloud = null, sync = 'off', timer, begun;
 
   const A = window.Account = {
-    user: null, onchange: null, onsync: null, show,
+    user: null, staff: false, onchange: null,
+    get fb() { return fb; }, onsync: null, show,
     get uid() { return A.user ? A.user.uid : ''; },
     get name() { return A.user ? profile?.name || A.user.displayName || (A.user.email || '').split('@')[0] || 'Player' : ''; }
   };
@@ -90,11 +99,11 @@
   }
   function signedIn() {
     dlg.innerHTML = `<h2>Account</h2><div class="row">${face()}<div><b>${esc(A.name)}</b><p class="meta">${esc(A.user.email)}</p></div></div>
-      <p class="meta" style="margin-top:16px">${sync === 'on' ? 'Your likes, lists, follows, notes and history are synced to your account.' : 'Your library is saved in this browser. Syncing is not available right now.'} Uploaded videos stay on the device you added them from.</p>
+      <p class="meta" style="margin-top:16px">${sync === 'on' ? 'Your likes, lists, follows, notes and history are synced to your account.' : 'Your library is saved in this browser. Syncing is not available right now.'} Videos you upload are public.</p>
       <p class="meta" style="margin-top:8px">You can change your name and picture in Bird Quest X.</p><p class="err" role="alert"></p>
-      <div class="row"><a class="btn" href="#/channel/${encodeURIComponent(A.name)}">Your channel</a><button class="btn" data-out>Sign out of the whole site</button><button class="btn sun" data-close>Done</button></div>`;
+      <div class="row"><a class="btn" href="#/channel/${encodeURIComponent(A.name)}">Your channel</a>${A.staff ? '<a class="btn" href="#/reports">Reported videos</a>' : ''}<button class="btn" data-out>Sign out of the whole site</button><button class="btn sun" data-close>Done</button></div>`;
     if (!dlg.open) dlg.showModal();
-    dlg.querySelector('a').onclick = () => dlg.close();
+    dlg.querySelectorAll('a').forEach(a => a.onclick = () => dlg.close());
     dlg.querySelector('[data-out]').onclick = () => run(async () => {
       push(); await fb.signOut(fb.auth);
       for (const k of ['birdQuestXName', 'birdQuestXAvatar', 'birdQuestXGuest', 'birdQuestXAccount']) try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ }
@@ -117,13 +126,14 @@
     fb.onAuthStateChanged(fb.auth, async user => {
       const swap = (user?.uid || '') !== A.uid;
       if (swap) push();
-      A.user = user; profile = null; picture = '';
+      A.user = user; A.staff = false; profile = null; picture = '';
       if (swap) { Store.use(user?.uid); connect(user); }
       paint();
       if (swap && !first && dlg.open) dlg.close();
       if (swap && A.onchange) A.onchange();
       first = false; begun();
       if (!user) return;
+      isStaff(user).then(y => { if (y && A.user === user) { A.staff = true; if (A.onsync) A.onsync(); } });
       try {
         const [p, a] = await Promise.all(['profile', 'avatar'].map(k => fb.get(fb.ref(fb.database, `users/${user.uid}/${k}`))));
         if (A.user !== user) return;

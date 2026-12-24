@@ -123,6 +123,36 @@
         "$other": { ".validate": false }
       }
     },
+    "idleTubeVideos": {
+      ".read": true,
+      ".indexOn": ["uid"],
+      "$id": {
+        ".write": "(auth != null && !root.child('banned').child(auth.uid).exists() && newData.child('uid').val() === auth.uid && (!data.exists() || data.child('uid').val() === auth.uid)) || (auth != null && data.child('uid').val() === auth.uid && !newData.exists()) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2'))) && !newData.exists())",
+        ".validate": "$id.matches(/^u[a-z0-9]{8,24}$/) && newData.hasChildren(['uid', 'slot', 'title', 'topic', 'channel', 'duration', 'added'])",
+        "uid": { ".validate": "newData.isString()" },
+        "slot": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 20 && newData.val() % 1 === 0 && (!data.exists() || newData.val() === data.val())" },
+        "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100" },
+        "desc": { ".validate": "newData.isString() && newData.val().length <= 5000" },
+        "topic": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30" },
+        "channel": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60 && (!root.child('users').child(auth.uid).child('profile').child('name').exists() || newData.val() === root.child('users').child(auth.uid).child('profile').child('name').val())" },
+        "duration": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "added": { ".validate": "newData.isNumber() && (data.exists() ? newData.val() === data.val() : newData.val() === now)" },
+        "$other": { ".validate": false }
+      }
+    },
+    "idleTubeReports": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2')))",
+      "$id": {
+        ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2'))) && !newData.exists()",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && !root.child('banned').child(auth.uid).exists() && newData.exists() && root.child('idleTubeVideos').child($id).exists()",
+          ".validate": "newData.hasChildren(['reason', 'at'])",
+          "reason": { ".validate": "newData.isString() && newData.val().length <= 60" },
+          "at": { ".validate": "newData.val() === now" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
     "ffaRooms": {
       "$code": {
         ".read": "auth != null",

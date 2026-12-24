@@ -8,4 +8,15 @@ Idle Tube uses the site account, the same one as IDLE OS and Bird Quest X (`Bird
 Syncing needs the `idleTube` rule from `BirdQuestX/accounts/firebase-database.rules.json` to be published in the Firebase console. See "Publishing the rules" in the Bird Quest X README. Until then, libraries stay in each browser.
 
 ## Videos
-Uploads stay in the browser they were added from. To show a video to everyone, put the file in `videos/` (under 100 MB), add an entry to `videos.js`, and push. The Publish button on an upload writes the entry for you.
+Signed-in people can share videos with everyone. Files go to Firebase Storage and the list goes in the database (`js/cloud.js`). Limits: 100 MB per video, 20 videos per account. If sharing is unavailable, a video can be kept on the device instead.
+
+Anyone signed in can report a video. The Owner and CoOwners see reports under Account > Reported videos and can remove any video.
+
+Setup in the Firebase console:
+1. Turn on Storage (this needs the Blaze plan) and set a budget alert.
+2. Storage > Rules: publish `BirdQuestX/accounts/firebase-storage.private.rules`.
+3. Realtime Database > Rules: publish `BirdQuestX/accounts/firebase-database.rules.private.json`.
+
+The files without "private" in the name are public copies with placeholder emails. Git ignores the private ones. When rules change, change both.
+
+Videos can also be added by hand in `videos.js`.

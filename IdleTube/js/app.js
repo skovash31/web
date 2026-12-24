@@ -4,12 +4,13 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const enc = encodeURIComponent, time = Player.time;
-  let videos = [], uploads = [], cleanup = [], topic = '', keepWide = false;
+  let videos = [], uploads = [], cleanup = [], topic = '', keepWide = false, waiting = false;
 
   function load() {
     const site = (window.IDLE_VIDEOS || []).filter(v => v && v.id && v.src).map(v => ({ channel: 'Idle Tube', title: v.id, topic: 'Videos', ...v }));
-    const mine = uploads.filter(u => !u.owner || u.owner === Account.uid).sort((a, b) => b.added - a.added).map(u => ({ ...u, mine: true, channel: me() }));
-    videos = [...mine, ...site];
+    const shared = Cloud.list().map(v => ({ ...v, mine: v.uid === Account.uid })), up = new Set(shared.map(v => v.id));
+    const mine = uploads.filter(u => !up.has(u.id)).filter(u => !u.owner || u.owner === Account.uid).sort((a, b) => b.added - a.added).map(u => ({ ...u, mine: true, channel: me() }));
+    videos = [...mine, ...shared, ...site];
   }
   const me = () => Account.name || S.name;
   const find = id => videos.find(v => v.id === id);
@@ -25,7 +26,7 @@
     const p = S.progress[v.id], d = v.duration, n = S.plays[v.id];
     const pic = v.scene ? '<canvas width="480" height="270"></canvas>' : v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : `<video src="${esc(v.src)}#t=1" preload="metadata" muted playsinline></video>`;
     return `<article class="card" data-id="${esc(v.id)}"><a class="thumb" href="#/watch/${enc(v.id)}" tabindex="-1" aria-hidden="true">${pic}${d ? `<span class="len">${time(d)}</span>` : ''}${p && d ? `<span class="seen" style="width:${p / d * 100}%"></span>` : ''}</a>
-      <div class="info">${avatar(v.channel)}<div><h3><a href="#/watch/${enc(v.id)}">${esc(v.title)}</a></h3><p><a href="${chanLink(v.channel)}">${esc(v.channel)}</a>${n ? ` · Played ${n === 1 ? 'once' : n + ' times'}` : ''}</p></div></div></article>`;
+      <div class="info">${avatar(v.channel)}<div><h3><a href="#/watch/${enc(v.id)}">${esc(v.title)}</a></h3><p><a href="${chanLink(v.channel)}">${esc(v.channel)}</a>${n ? ` · Played ${n === 1 ? 'once' : n + ' times'}` : ''}${v.blob ? ' · Only on this device' : ''}</p></div></div></article>`;
   }
   const grid = list => `<div class="grid">${list.map(card).join('')}</div>`;
   const empty = (h, p, btn = '') => `<div class="empty"><h2>${h}</h2><p>${p}</p>${btn}</div>`;
@@ -47,6 +48,7 @@
     home() {
       const topics = [...new Set(videos.map(v => v.topic).filter(Boolean))];
       if (topic && !topics.includes(topic)) topic = '';
+      if (!videos.length && Cloud.loading) { main.innerHTML = '<p class="empty">Loading videos…</p>'; return; }
       if (!videos.length) { main.innerHTML = empty('No videos yet', 'Upload the first one and it will show up here.', '<a class="btn sun" href="#/upload">Upload a video</a>'); return; }
       main.innerHTML = `<h1 class="vh">Videos</h1>
         <div class="topics" role="group" aria-label="Topics">${['', ...topics].map(t => `<button class="btn" data-t="${esc(t)}" aria-pressed="${t === topic}">${esc(t || 'Everything')}</button>`).join('')}</div><div id="list"></div>`;
@@ -113,7 +115,11 @@
 
     watch(id) {
       const v = find(id);
-      if (!v) return pages.missing('This video is not here', 'It may have been removed, or uploaded in a different browser.');
+      if (!v) {
+        waiting = Cloud.loading; if (waiting) { main.innerHTML = '<p class="empty">Loading video…</p>'; return; }
+        const here = location.hash; pages.missing('This video is not here', 'It may have been removed, or it was only kept on someone’s own device.');
+        Cloud.fetch(id).then(y => { if (y && location.hash === here) { load(); route(); } }); return;
+      }
       document.title = `${v.title} – Idle Tube`;
       S.history = [{ id, at: Date.now() }, ...S.history.filter(h => h.id !== id)].slice(0, 200);
       const i = videos.indexOf(v), rest = [...videos.slice(i + 1), ...videos.slice(0, i)];
@@ -122,7 +128,8 @@
       const next = rest.sort((a, b) => seen.has(a.id) - seen.has(b.id) || near(b) - near(a)).slice(0, 10);
       main.innerHTML = `<div class="watch ${keepWide ? 'wide' : ''}"><div class="playerhost"></div>
         <div class="about"><h1>${esc(v.title)}</h1><div class="row between"><div class="row"><a class="chan" href="${chanLink(v.channel)}">${avatar(v.channel)}${esc(v.channel)}</a>${v.mine ? '' : follow(v.channel)}</div>
-          <div class="row"><button class="btn" id="like"></button><button class="btn" id="saveTo">Save</button><button class="btn" id="share">${v.mine ? 'Publish' : 'Copy link'}</button>${v.mine ? `<a class="btn" href="#/edit/${enc(id)}">Edit</a>` : ''}</div></div>
+          <div class="row"><button class="btn" id="like"></button><button class="btn" id="saveTo">Save</button>${v.blob ? `<a class="btn sun" href="#/edit/${enc(id)}">Share with everyone</a>` : '<button class="btn" id="share">Copy link</button>'}${v.mine ? `<a class="btn" href="#/edit/${enc(id)}">Edit</a>` : ''}${v.cloud && !v.mine ? '<button class="btn" id="report">Report</button>' : ''}${v.cloud && !v.mine && Account.staff ? '<button class="btn bad" id="remove">Remove</button>' : ''}</div></div>
+          ${v.blob ? '<p class="meta">Only on this device. Nobody else can see it yet.</p>' : v.added ? `<p class="meta">${new Date(v.added).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</p>` : ''}
           <p class="desc">${esc(v.desc) || '<span class="meta">No description.</span>'}</p>
           <section class="comments"><h2>Notes</h2><p class="meta">Notes are private. Only you can see them.</p><form><input name="c" maxlength="1000" required placeholder="Add a note" aria-label="Add a note" autocomplete="off"><button class="btn sun">Add</button></form><ul></ul></section></div>
         <aside class="side" ${next.length ? "" : "hidden"}><div class="row between"><h2>Up next</h2><label class="check"><input type="checkbox" id="auto" ${S.autoplay ? 'checked' : ''}> Autoplay</label></div><ul class="next">${next.map(x => `<li>${card(x)}</li>`).join('')}</ul></aside></div>`;
@@ -131,7 +138,9 @@
       like(); $('#like').onclick = () => { Store.toggle(S.likes, id); like(); };
       $('#saveTo').onclick = () => saveDialog(id);
       $('#auto').onchange = e => { S.autoplay = e.target.checked; Store.save(); };
-      $('#share').onclick = () => v.mine ? publishDialog(v) : copy(location.href, 'Link copied');
+      if ($('#share')) $('#share').onclick = () => copy(location.href, 'Link copied');
+      if ($('#report')) $('#report').onclick = () => reportDialog(v);
+      if ($('#remove')) $('#remove').onclick = () => removeVideo(v, () => { load(); location.hash = '#/'; });
       const notes = () => {
         const c = S.comments[id] || [];
         $('.comments ul').innerHTML = c.map((x, n) => `<li><p>${esc(x.text)}</p><p class="meta">${new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} · <button class="link" data-n="${n}">Delete</button></p></li>`).join('');
@@ -152,8 +161,9 @@
     },
 
     upload() {
+      if (!Account.user) { main.innerHTML = empty('Sign in to upload', 'Videos you upload show up for everyone, under your account name.', '<button class="btn sun" id="in">Sign in</button>'); $('#in').onclick = () => Account.show(); return; }
       main.innerHTML = `<div class="form"><div class="head"><h1>Upload a video</h1></div>
-        <label class="drop"><b>Drop a video here, or choose a file</b><span class="meta">MP4 and WebM work best. The file stays in this browser until you publish it.</span><input class="vh" type="file" accept="video/*"></label><p class="err" role="alert" hidden></p><div id="details"></div></div>`;
+        <label class="drop"><b>Drop a video here, or choose a file</b><span class="meta">MP4, WebM or MOV, up to ${Cloud.MAX_MB} MB. Everyone will be able to watch it.</span><input class="vh" type="file" accept="video/*"></label><p class="err" role="alert" hidden></p><div id="details"></div></div>`;
       const drop = $('.drop'), err = $('.err');
       const take = async file => {
         if (!file) return; err.hidden = true; $('#details').innerHTML = '<p class="meta">Reading the video…</p>';
@@ -169,9 +179,23 @@
     },
 
     edit(id) {
-      const u = uploads.find(x => x.id === id); if (!u) return pages.missing();
+      const u = find(id); waiting = !u && Cloud.loading; if (waiting) { main.innerHTML = '<p class="empty">Loading video…</p>'; return; }
+      if (!u || !u.mine) return pages.missing();
       main.innerHTML = '<div class="form"><div class="head"><h1>Edit video</h1></div><p class="err" role="alert" hidden></p><div id="details"></div></div>';
       editor(u, u.blob, u);
+    },
+
+    async reports() {
+      if (!Account.staff) return pages.missing();
+      const here = location.hash; main.innerHTML = '<div class="head"><h1>Reported videos</h1></div><p class="meta">Loading…</p>';
+      let all; try { all = await Cloud.reports(); await Promise.all(Object.keys(all).filter(id => !find(id)).map(Cloud.fetch)); } catch (e) { console.warn(e); if (location.hash === here) $('.meta').textContent = 'Reports could not be loaded.'; return; }
+      if (location.hash !== here) return; load();
+      const rows = Object.entries(all).map(([id, r]) => ({ v: find(id), id, r: Object.values(r) })).sort((a, b) => b.r.length - a.r.length);
+      rows.filter(x => !x.v).forEach(x => Cloud.dismiss(x.id).catch(() => {}));
+      const list = rows.filter(x => x.v);
+      main.innerHTML = `<div class="head"><h1>Reported videos</h1></div>${list.length ? `<div class="grid">${list.map(({ v, r }) => `<div>${card(v)}<p>${r.length} report${r.length === 1 ? '' : 's'}: ${esc([...new Set(r.map(x => x.reason))].join(', '))}</p><div class="row" style="margin-top:8px"><button class="btn bad" data-rm="${esc(v.id)}">Remove video</button><button class="btn" data-ok="${esc(v.id)}">Keep video</button></div></div>`).join('')}</div>` : empty('No reports', 'Videos people report will show up here.')}`;
+      main.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeVideo(find(b.dataset.rm), async () => { await Cloud.dismiss(b.dataset.rm).catch(() => {}); route(); }));
+      main.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => { try { await Cloud.dismiss(b.dataset.ok); route(); } catch (e) { toast('That did not work. Try again.'); } });
     },
 
     missing(h = 'Page not found', p = 'The link may be old or mistyped.') { main.innerHTML = empty(h, p, '<a class="btn sun" href="#/">Go home</a>'); }
@@ -196,24 +220,46 @@
     });
   }
   function editor(v, blob, old) {
-    const url = URL.createObjectURL(blob); cleanup.push(() => URL.revokeObjectURL(url));
-    let thumb = v.thumb;
-    $('#details').innerHTML = `<video controls playsinline src="${url}"></video><div class="row" style="margin-bottom:22px"><button class="btn" id="snap">Use this frame as the thumbnail</button><img id="tp" src="${esc(thumb)}" alt="Current thumbnail" style="height:54px;border-radius:12px"></div>
+    /* Three cases: a new file, one kept on this device, or one already shared (no blob). */
+    const url = blob ? URL.createObjectURL(blob) : v.src; if (blob) cleanup.push(() => URL.revokeObjectURL(url));
+    let thumb = v.thumb, job;
+    cleanup.push(() => job && job.cancel());
+    $('#details').innerHTML = `<video controls playsinline src="${esc(url)}"></video>${blob ? `<div class="row" style="margin-bottom:22px"><button class="btn" id="snap">Use this frame as the thumbnail</button><img id="tp" src="${esc(thumb)}" alt="Current thumbnail" style="height:54px;border-radius:12px"></div>` : '<br>'}
       <form><label class="field">Title<input name="title" maxlength="100" required value="${esc(v.title)}"></label><label class="field">Description<textarea name="desc" rows="4" maxlength="5000">${esc(v.desc)}</textarea></label>
       <label class="field">Topic<input name="topic" maxlength="30" list="tl" value="${esc(v.topic)}" placeholder="Travel, Animals, Drawing…"><datalist id="tl">${[...new Set(videos.map(x => x.topic).filter(Boolean))].map(t => `<option>${esc(t)}</option>`).join('')}</datalist></label>
-      <div class="row"><button class="btn sun">${old ? 'Save changes' : 'Upload'}</button><a class="btn" href="${old ? `#/watch/${enc(old.id)}` : '#/'}">Cancel</a>${old ? '<button type="button" class="btn bad" id="del">Delete video</button>' : ''}</div></form>`;
-    $('#snap').onclick = () => { const e = $('#details video'); if (e.videoWidth) { thumb = grab(e); $('#tp').src = thumb; toast('Thumbnail updated'); } };
+      ${blob ? '<p class="meta" style="margin-bottom:16px">Shared videos can be seen by anyone. Only share videos you made or have permission to use, and leave out private details like your address or school.</p>' : ''}
+      <div class="progress" hidden><div></div><p class="meta" role="status"></p></div>
+      <div class="row">${blob ? '<button class="btn sun" value="share">Share with everyone</button>' : ''}<button class="btn ${blob ? '' : 'sun'}" value="keep" ${blob && !old ? 'hidden' : ''}>${old ? 'Save changes' : 'Keep on this device'}</button><a class="btn" href="${old ? `#/watch/${enc(old.id)}` : '#/'}">Cancel</a>${old ? '<button type="button" class="btn bad" id="del">Delete video</button>' : ''}</div></form>`;
+    if (blob) $('#snap').onclick = () => { const e = $('#details video'); if (e.videoWidth) { thumb = grab(e); $('#tp').src = thumb; toast('Thumbnail updated'); } };
     $('#details form').onsubmit = async e => {
-      e.preventDefault(); const f = e.target, b = $('.btn.sun', f), err = $('.err'); if (!f.title.value.trim()) return;
-      b.disabled = true; err.hidden = true;
-      const field = n => f.elements[n].value.trim();
-      const rec = { id: old ? old.id : 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), added: old ? old.added : Date.now(), owner: old ? old.owner : Account.uid, title: field('title'), desc: field('desc'), topic: field('topic') || 'Uploads', thumb, duration: v.duration, type: blob.type, blob };
+      e.preventDefault(); const f = e.target, err = $('.err'), here = location.hash, field = n => f.elements[n].value.trim(); if (!field('title')) return;
+      const share = blob && (!e.submitter || e.submitter.value === 'share');
+      if (share && !Account.user) { toast('Sign in to share a video'); return Account.show(); }
+      const lock = y => f.querySelectorAll('button').forEach(b => b.disabled = y); lock(true); err.hidden = true;
+      const fail = t => { lock(false); $('.progress', f).hidden = true; err.hidden = false; err.textContent = t; err.scrollIntoView({ block: 'center' }); };
+      const rec = { id: old ? old.id : 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0'), added: old ? old.added : Date.now(), owner: old ? old.owner : Account.uid, title: field('title'), desc: field('desc'), topic: field('topic') || 'Videos', thumb, duration: v.duration, type: blob && blob.type, blob };
+      if (share) {
+        const bar = $('.progress', f); bar.hidden = false; $('p', bar).textContent = 'Starting…'; $('div', bar).style.width = 0;
+        job = Cloud.share(rec, blob, p => { $('div', bar).style.width = p * 100 + '%'; $('p', bar).textContent = p < 1 ? `Uploading: ${Math.floor(p * 100)}%. Keep this page open.` : 'Finishing…'; });
+        try { await job.done; } catch (x) {
+          job = null; if (x.code === 'storage/canceled') return;
+          console.warn(x); $('[value=keep]', f).hidden = false;
+          return fail(x.friendly ? x.message : 'The video could not be shared. Sharing may not be turned on yet, or your connection dropped. You can try again or keep it on this device.');
+        }
+        job = null;
+        if (old) { try { await Store.removeUpload(old.id); } catch (x) { console.warn(x); } uploads = uploads.filter(x => x.id !== old.id); }
+        await Cloud.fetch(rec.id); load(); toast('Shared with everyone'); if (location.hash === here) location.hash = `#/watch/${rec.id}`; return;
+      }
+      if (!blob) {
+        try { await Cloud.edit(old, rec); } catch (x) { console.warn(x); return fail('The changes could not be saved. Try again.'); }
+        load(); toast('Changes saved'); location.hash = `#/watch/${old.id}`; return;
+      }
       try {
         await Store.putUpload(rec); if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-        uploads = [...uploads.filter(x => x.id !== rec.id), rec]; load(); toast(old ? 'Changes saved' : 'Uploaded'); location.hash = `#/watch/${rec.id}`;
-      } catch (x) { b.disabled = false; err.hidden = false; err.textContent = x && x.name === 'QuotaExceededError' ? 'This browser is out of storage space. Delete an upload or try a smaller file.' : 'The video could not be saved. Private windows often block storage; try a normal window.'; err.scrollIntoView({ block: 'center' }); }
+        uploads = [...uploads.filter(x => x.id !== rec.id), rec]; load(); toast(old ? 'Changes saved' : 'Kept on this device'); location.hash = `#/watch/${rec.id}`;
+      } catch (x) { fail(x && x.name === 'QuotaExceededError' ? 'This browser is out of storage space. Delete an upload or try a smaller file.' : 'The video could not be saved. Private windows often block storage; try a normal window.'); }
     };
-    if (old) $('#del').onclick = () => ask('Delete this video?', 'It will be removed from this browser and cannot be recovered.', 'Delete video', async () => {
+    if (old) $('#del').onclick = () => !blob ? removeVideo(old, () => { load(); location.hash = '#/'; }) : ask('Delete this video?', 'It will be removed from this browser and cannot be recovered.', 'Delete video', async () => {
       try { await Store.removeUpload(old.id); } catch (x) { return toast('The video could not be deleted'); }
       Store.forget(old.id); uploads = uploads.filter(x => x.id !== old.id); load(); location.hash = '#/'; toast('Video deleted');
     });
@@ -237,13 +283,19 @@
     };
     show();
   }
-  function publishDialog(v) {
-    const ext = /webm/.test(v.type) ? 'webm' : /quicktime/.test(v.type) ? 'mov' : /ogg/.test(v.type) ? 'ogv' : 'mp4';
-    const slug = v.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || v.id, mb = v.blob.size / 1048576;
-    const q = s => JSON.stringify(s), code = `{\n  id: ${q(slug)},\n  title: ${q(v.title)},\n  channel: ${q(v.channel)},\n  topic: ${q(v.topic)},\n  desc: ${q(v.desc)},\n  duration: ${Math.round(v.duration)},\n  src: ${q(`videos/${slug}.${ext}`)}\n},`;
-    open(`<h2>Publish for everyone</h2><p>Right now this video is only in your browser. To put it on your site:</p><ol><li>Download the file and put it in the <b>videos</b> folder.</li><li>Paste this into <b>videos.js</b>, between the brackets.</li><li>Push to GitHub.</li></ol><pre>${esc(code)}</pre>${mb > 100 ? `<p class="err">This file is ${Math.round(mb)} MB. GitHub rejects files over 100 MB, so compress it first.</p>` : ''}<div class="row"><button class="btn sun" id="cp">Copy entry</button><button class="btn" id="dn">Download file</button><button class="btn" data-close>Close</button></div>`);
-    $('#cp').onclick = () => copy(code, 'Entry copied');
-    $('#dn').onclick = () => { const a = document.createElement('a'), u = URL.createObjectURL(v.blob); a.href = u; a.download = `${slug}.${ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
+  function reportDialog(v) {
+    if (!Account.user) { toast('Sign in to report a video'); return Account.show(); }
+    open(`<h2>Report this video</h2><form>${['Not OK for kids', 'Bullying or hate', 'Someone else’s video', 'Private information', 'Spam or a scam', 'Something else'].map((r, n) => `<label class="check"><input type="radio" name="r" value="${r}" ${n ? '' : 'checked'}> ${r}</label>`).join('')}<p class="err" role="alert"></p><div class="row"><button class="btn sun">Send report</button><button type="button" class="btn" data-close>Cancel</button></div></form>`);
+    $('form', dlg).onsubmit = async e => {
+      e.preventDefault(); const b = $('.sun', dlg); b.disabled = true;
+      try { await Cloud.report(v.id, e.target.r.value); dlg.close(); toast('Report sent. Thank you.'); } catch (x) { console.warn(x); b.disabled = false; $('.err', dlg).textContent = 'The report could not be sent. Try again.'; }
+    };
+  }
+  function removeVideo(v, after) {
+    ask('Remove this video for everyone?', `“${v.title}” by ${v.channel} will be deleted and cannot be recovered.`, 'Remove video', async () => {
+      try { await Cloud.remove(v); } catch (x) { console.warn(x); return toast('The video could not be removed'); }
+      Store.forget(v.id); toast('Video removed'); after();
+    });
   }
 
   /* ---------- idle mode: scenes drift past with a clock until you move ---------- */
@@ -277,13 +329,13 @@
 
   /* ---------- routing ---------- */
   function route(first) {
-    cleanup.splice(0).forEach(f => f()); if (dlg.open) dlg.close();
+    waiting = false; cleanup.splice(0).forEach(f => f()); if (dlg.open) dlg.close();
     let parts; try { parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); } catch (e) { parts = ['?']; }
     const [a, b, c] = parts; document.title = 'Idle Tube'; if (a !== 'search') $('.search input').value = '';
     if (!a) pages.home();
     else if (a === 'library' && b) pages.list(b, c);
     else if (['search', 'channel', 'watch', 'edit'].includes(a) && b) pages[a](b);
-    else if (['following', 'library', 'upload'].includes(a)) pages[a]();
+    else if (['following', 'library', 'upload', 'reports'].includes(a)) pages[a]();
     else pages.missing();
     sideChannels(); document.body.classList.toggle('watching', a === 'watch');
     document.querySelectorAll('nav a').forEach(n => { if (n.getAttribute('href') === (location.hash || '#/')) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
@@ -300,10 +352,11 @@
   (async () => {
     try { uploads = await Store.uploads(); } catch (e) { console.warn('Uploads unavailable in this browser', e); }
     /* Wait briefly to learn who is signed in, so the page doesn't flash someone else's library. */
-    await Promise.race([Account.ready, new Promise(r => setTimeout(r, 2500))]);
+    Cloud.start();
+    await Promise.race([Cloud.ready, new Promise(r => setTimeout(r, 2500))]);
     redraw();
-    Account.onchange = redraw;
+    Account.onchange = () => { Cloud.follow(); redraw(); };
     /* New data arrived from another device. Leave the player and forms alone. */
-    Account.onsync = () => { if (/^#\/(watch|upload|edit)/.test(location.hash)) { load(); sideChannels(); } else redraw(); };
+    Account.onsync = Cloud.onchange = () => { if (dlg.open || (/^#\/(watch|upload|edit|reports)/.test(location.hash) && !waiting)) { load(); sideChannels(); } else redraw(); };
   })();
 })();
