@@ -37,6 +37,7 @@ input, textarea { width: 100%; background: var(--bg); border: 1px solid var(--li
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; padding-block: 20px 60px; align-items: start; }
 main { display: grid; gap: 12px; min-width: 0; }
+.local { grid-column: 1 / -1; border-color: var(--gold); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; min-width: 0; }
 aside { position: sticky; top: 80px; display: grid; gap: 12px; }
 aside .card { display: grid; gap: 12px; }

@@ -1,7 +1,8 @@
 // Shared mode: notes live in the site's Supabase project and people sign in with
 // the site account (the same one as IDLE OS, Bird Quest X and Idle Tube).
 // What anyone may read or change is enforced by supabase-setup.sql, not by this file.
-// If the tables aren't set up yet, the app falls back to saving in this browser.
+// Only if the tables don't exist yet does the app save in this browser instead. A lost
+// connection is reported, so nobody posts notes that other people can't see by accident.
 
 // Both values are safe to be public. Never put a "secret" or "service_role" key here.
 const HOST = {
@@ -33,18 +34,34 @@ let fb = null, authReady, quiet = false;
 const owners = new Map(); // picture id -> the account folder it's in
 
 export const Cloud = {
-  on: false,        // true once the shared tables answer
+  on: false,        // true unless the shared tables are missing
   user: null,       // the signed-in site account
   staff: false,     // the Owner or a CoOwner
   onchange: null,   // called when someone signs in or out
   get uid() { return Cloud.user?.uid ?? null; },
-  get name() { return Cloud.user ? Cloud.user.displayName || (Cloud.user.email || '').split('@')[0] : ''; },
 
-  // Resolves to true when shared mode works, false to use this browser only.
+  // The account's name, @username and picture from IDLE OS and Bird Quest X. This becomes a
+  // public profile, so it never uses the email, and only the first part of a Google name.
+  async identity() {
+    const user = Cloud.user ?? fail(401, 'Sign in first.');
+    const read = k => Promise.race([fb.get(fb.ref(fb.database, `users/${user.uid}/${k}`)).then(s => s.val()),
+      new Promise(done => setTimeout(done, 5000))]).catch(() => null);
+    const [profile, avatar] = await Promise.all([read('profile'), read('avatar')]);
+    const google = user.providerData?.some(p => p.providerId === 'google.com');
+    const shown = (user.displayName || '').trim();
+    const name = [...String(profile?.name || (google ? shown.split(/\s+/)[0] : shown) || 'Player').trim()].slice(0, 40).join('') || 'Player';
+    const plain = String(profile?.username || name).toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16);
+    const pic = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(avatar ?? '');
+    let photo = null;
+    try { if (pic) photo = new Blob([Uint8Array.from(atob(pic[2]), c => c.charCodeAt(0))], { type: pic[1] }); } catch { /* damaged picture */ }
+    return { name, handle: plain.length >= 3 ? plain : 'player', photo };
+  },
+
+  // Resolves to false only when the shared tables haven't been made.
   start() {
     return this._start ??= (async () => {
       const probe = fetch(`${HOST.url}/rest/v1/chatter_profiles?select=uid&limit=1`, { headers: { apikey: HOST.key } })
-        .then(r => r.ok, () => false);
+        .then(r => r.status !== 404, () => true);
       authReady = new Promise(done => {
         import('../../BirdQuestX/accounts/firebase.js?v=6').then(m => {
           fb = m;

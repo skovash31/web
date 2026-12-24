@@ -7,7 +7,8 @@ It is a static site, so it runs on GitHub Pages with no server or build step.
 
 Idle Chatter uses the site account, the same one as IDLE OS, Bird Quest X and Idle Tube.
 People can sign in, sign up, use Google or reset their password from the app. Signing in or
-out here does it for the whole site.
+out here does it for the whole site. There is no separate profile to make: the first visit copies the
+account's name, @username and picture, and they can be changed here with Edit profile.
 
 Notes, likes, echoes, follows, friends and pictures are shared through the site's Supabase
 project (the same one as Idle Tube). Anyone can read notes; only signed-in people with a
@@ -22,8 +23,9 @@ Setup (once):
    (already done for Idle Tube).
 2. Supabase > SQL Editor: paste all of `supabase-setup.sql` and press Run. It is safe to run again.
 
-The project URL and publishable key are in `cloud.js`. Until the tables exist (or if Supabase
-can't be reached), the app falls back to saving everything in the visitor's own browser (IndexedDB).
+The project URL and publishable key are in `cloud.js`. Until the tables exist, the app says so
+and saves everything in the visitor's own browser (IndexedDB). If Supabase can't be reached, it shows an
+error with a Try again button instead.
 
 ## Run it locally
 

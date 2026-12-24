@@ -400,7 +400,8 @@ export function createRemoteApi(cloud) {
       made.id = cloud.uid; made.seenAt = 0; after.me = cloud.uid;
       result = { user: { handle: made.handle, name: made.name, color: made.color, photo: null, bio: '', unread: 0 } };
     }
-    await cloud.save(before, after, uploads, removed);
+    try { await cloud.save(before, after, uploads, removed); }
+    catch (e) { cache = null; throw e; } // our copy may be out of date
     cache = { ...after, me: null, notices: [], staff: false }; loadedAt = Date.now() - 4000; // check the server again soon
     return result;
   };
