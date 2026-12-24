@@ -4,5 +4,5 @@
   "private": true,
   "description": "A small microblogging app that runs entirely in the browser",
   "type": "module",
-  "scripts": { "test": "node --test test/*.test.js" }
+  "scripts": { "filter": "node tools/filter-sql.js", "test": "node --test test/*.test.js" }
 }

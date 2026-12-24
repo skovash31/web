@@ -159,3 +159,22 @@ legend { font-weight: 600; font-size: .92rem; margin-bottom: 6px; }
 
 .account-more { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); gap: 10px; }
 .account-more p { margin: 0; }
+
+.chat-row { display: flex; align-items: center; gap: 12px; color: var(--ink); }
+.chat-row:hover { text-decoration: none; border-color: var(--brand); }
+.chat-row.new { border-color: var(--gold); }
+.chat-text { flex: 1; min-width: 0; }
+.clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { min-width: 22px; padding: 0 6px; border-radius: 11px; background: var(--gold); color: var(--card); font-size: .8rem; line-height: 22px; text-align: center; font-weight: 700; }
+.chat { display: flex; flex-direction: column; gap: 12px; height: calc(100dvh - 120px); min-height: 320px; }
+.chat .chat-head { justify-content: flex-start; }
+.chat-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 80%; align-self: flex-start; }
+.msg.mine { align-self: flex-end; text-align: right; }
+.msg .body { display: inline-block; text-align: left; padding: 8px 12px; border-radius: 14px; background: var(--bg); overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg.mine .body { background: var(--tint); }
+.msg .soft { font-size: .8rem; }
+.msg .link { margin-left: 8px; font-size: .8rem; }
+.chat-send { display: flex; gap: 8px; align-items: end; }
+.chat-send textarea { flex: 1; resize: none; }
+@media (max-width: 600px) { .chat { height: calc(100dvh - 145px); } }

@@ -1,5 +1,5 @@
-import { api, shared, imageUrl, MAX_NOTE, MAX_IMAGES, COLORS } from './store.js';
-import { Cloud } from './cloud.js';
+import { api, shared, imageUrl, MAX_NOTE, MAX_IMAGES, MAX_MESSAGE, COLORS } from './store.js?v=4';
+import { Cloud } from './cloud.js?v=4';
 
 const $ = s => document.querySelector(s);
 const main = $('#main'), aside = $('#aside'), nav = $('#nav');
@@ -27,6 +27,7 @@ const ICONS = {
   echo: 'M3 18a9 9 0 0 1 18 0M8 18a4 4 0 0 1 8 0',
   like: 'M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7z',
   friends: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.3M18 14.5a6.5 6.5 0 0 1 3.5 5.5',
+  mail: 'M3 6h18v13H3zM3 7l9 7 9-7',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01',
   trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
 };
@@ -354,7 +355,7 @@ function friendButtons(u, after) {
     none: () => [b('Add friend', 'btn quiet', () => set(true))],
     sent: () => [b('Cancel request', 'btn quiet', () => set(false))],
     received: () => [b('Accept', 'btn', () => set(true)), b('Decline', 'btn quiet', () => set(false))],
-    friends: () => [b('Friends', 'btn quiet', () => formDialog({ title: `Remove ${u.name} as a friend?`, note: "They won't be told.",
+    friends: () => [h('a', { class: 'btn', href: `/messages/${u.handle}`, 'aria-label': `Message @${u.handle}` }, 'Message'), b('Friends', 'btn quiet', () => formDialog({ title: `Remove ${u.name} as a friend?`, note: "They won't be told.",
       fields: [], submit: 'Remove friend', action: () => set(false) }))],
   }[u.friend]());
   paint();
@@ -449,6 +450,71 @@ async function friendsPage() {
   return ['Friends', h('h1', {}, 'Friends'), ...rows('Requests for you', incoming), ...rows('Your friends', friends), ...rows('Waiting for an answer', sent),
     !incoming.length && !sent.length && !friends.length && empty('No friends yet', 'Open someone\'s profile and choose Add friend.')];
 }
+async function messagesPage() {
+  const { chats } = await api('GET', '/messages');
+  return ['Messages', h('h1', {}, 'Messages'), ...(chats.length ? chats.map(({ person: u, last, unread }) =>
+    h('a', { class: unread ? 'card chat-row new' : 'card chat-row', href: `/messages/${u.handle}` }, face(u, 'av'),
+      h('span', { class: 'chat-text' }, h('span', { class: 'who' }, h('b', {}, u.name), h('span', { class: 'soft' }, `@${u.handle}`), last && time(last.at)),
+        h('span', { class: 'soft clip' }, last ? (last.mine ? 'You: ' : '') + last.body : 'Say hi')),
+      unread > 0 && h('span', { class: 'count', 'aria-label': `${unread} new` }, String(unread))))
+    : [empty('No messages yet', 'You can message anyone who is your friend here.', h('a', { class: 'btn', href: '/friends' }, 'See your friends'))])];
+}
+async function chatPage(handle) {
+  const { person: u, messages } = await api('GET', `/messages/${handle}`);
+  const log = h('div', { class: 'chat-log', role: 'log', 'aria-label': `Messages with ${u.name}`, tabindex: 0 });
+  let shown = '';
+  const bubble = m => h('div', { class: m.mine ? 'msg mine' : 'msg' }, h('div', { class: 'body' }, richText(m.body)),
+    h('div', { class: 'soft' }, time(m.at), m.mine && m.seen && ' · Seen',
+      m.mine && h('button', { class: 'link', 'aria-label': 'Delete this message', onclick: () => formDialog({ title: 'Delete this message?', note: `It will be gone for ${u.name} too.`,
+        fields: [], submit: 'Delete message', action: async () => { await api('DELETE', `/message/${m.id}`); await refresh(); } }).querySelector('form .btn:not(.quiet)').classList.add('bad') }, 'Delete')));
+  const draw = list => {
+    const now = JSON.stringify(list.map(m => [m.id, m.seen]));
+    if (now === shown) return;
+    const atEnd = !shown || log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    shown = now;
+    log.replaceChildren(...(list.length ? list.map(bubble) : [h('p', { class: 'soft' }, `This is the start of your chat with ${u.name}.`)]));
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  };
+  const markSeen = async list => {
+    if (document.hidden || !list.some(m => !m.mine && !m.seen)) return;
+    const { mail } = await api('POST', `/messages/${handle}/seen`);
+    if (me) { me.mail = mail; drawNav(); }
+  };
+  const refresh = async () => { const { messages: list } = await api('GET', `/messages/${handle}`); draw(list); await markSeen(list); };
+  draw(messages);
+  markSeen(messages).catch(() => { /* the next check tries again */ });
+  // Starts once the page is shown and stops when it's left.
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (!log.isConnected) return clearInterval(timer);
+    if (document.hidden || busy) return;
+    busy = true;
+    try { await refresh(); } catch { /* try again next time */ }
+    busy = false;
+  }, 4000);
+  requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+  const input = h('textarea', { rows: 1, maxlength: MAX_MESSAGE, placeholder: `Message ${u.name}`, 'aria-label': `Message ${u.name}` });
+  const send = h('button', { class: 'btn' }, 'Send');
+  const form = h('form', { class: 'chat-send', onkeydown: e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!send.disabled) form.requestSubmit(); }
+  }, onsubmit: async e => {
+    e.preventDefault();
+    const words = input.value.trim();
+    if (!words || send.disabled) return;
+    send.disabled = true;
+    try {
+      await api('POST', `/messages/${handle}`, { body: words });
+      if (input.value.trim() === words) input.value = '';
+      log.scrollTop = log.scrollHeight;
+      await refresh().catch(() => { /* it was sent; the next check shows it */ });
+    } catch (err) { toast(err.message); }
+    send.disabled = false;
+    input.focus();
+  } }, input, send);
+  return [`Messages with ${u.name}`, h('section', { class: 'card chat' },
+    h('div', { class: 'row chat-head' }, h('a', { class: 'btn quiet', href: '/messages' }, 'Back'), avatar(u), h('a', { class: 'name', href: `/@${u.handle}` }, u.name)),
+    log, u.friend === 'friends' ? form : h('p', { class: 'soft' }, `You and ${u.name} need to be friends to send messages.`))];
+}
 async function noticesPage() {
   const { items } = await api('GET', '/notifications');
   if (me?.unread) { await api('POST', '/notifications/seen'); me.unread = 0; drawNav(); }
@@ -495,6 +561,8 @@ function drawNav() {
   nav.replaceChildren(link('/', 'Home', icon('home')),
     link('/notifications', me.unread ? `Notifications, ${me.unread} new` : 'Notifications',
       [icon('bell'), me.unread ? h('span', { class: 'dot' }, me.unread > 99 ? '99+' : String(me.unread)) : null]),
+    link('/messages', me.mail ? `Messages, ${me.mail} new` : 'Messages',
+      [icon('mail'), me.mail ? h('span', { class: 'dot' }, me.mail > 99 ? '99+' : String(me.mail)) : null]),
     link('/friends', 'Friends', icon('friends')), link('/saved', 'Saved', icon('save')), link(`/@${me.handle}`, 'Your profile', face(me)));
 }
 async function drawAside() {
@@ -522,8 +590,8 @@ async function render({ keepScroll = true, reply = false } = {}) {
     else if (path === '/search') page = await searchPage(q);
     else if ((m = /^\/note\/(\d+)$/.exec(path))) page = await notePage(m[1]);
     else if ((m = /^\/@(\w+)(?:\/(followers|following|friends))?$/.exec(path))) page = await profilePage(m[1], m[2], q);
-    else if (['/saved', '/notifications', '/friends'].includes(path)) page = me
-      ? await { '/saved': savedPage, '/notifications': noticesPage, '/friends': friendsPage }[path]()
+    else if (['/saved', '/notifications', '/friends', '/messages'].includes(path) || (m = /^\/messages\/(\w+)$/.exec(path))) page = me
+      ? m ? await chatPage(m[1]) : await { '/messages': messagesPage, '/saved': savedPage, '/notifications': noticesPage, '/friends': friendsPage }[path]()
       : ['Sign in', empty('Sign in to see this', 'This page is just for you.', h('button', { class: 'btn', onclick: signInOrRetry }, Cloud.user ? 'Try again' : 'Sign in'))];
     else page = ['Not found', empty('Nothing at this address', 'The link may be mistyped.', h('a', { class: 'btn', href: '/' }, 'Go home'))];
   } catch (e) {
@@ -564,8 +632,8 @@ $('.search').addEventListener('submit', e => {
 setInterval(async () => {
   if (document.hidden) return;
   try {
-    const at = view, { unread, fresh } = await api('GET', `/pulse?since=${feedTop || Date.now()}`);
-    if (me && me.unread !== unread) { me.unread = unread; drawNav(); }
+    const at = view, { unread, mail, fresh } = await api('GET', `/pulse?since=${feedTop || Date.now()}`);
+    if (me && (me.unread !== unread || me.mail !== mail)) { Object.assign(me, { unread, mail }); drawNav(); }
     const slot = $('#fresh');
     if (slot && fresh && feedTop && at === view) {
       slot.hidden = false;

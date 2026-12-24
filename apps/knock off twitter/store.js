@@ -1,9 +1,10 @@
 // The app's data layer. api(method, path, body) looks like an HTTP API.
 // Shared mode keeps everything in the site's Supabase project (cloud.js); if that
 // isn't set up, everything lives in this browser's IndexedDB instead.
-import { Cloud } from './cloud.js';
+import { Cloud, CUSS } from './cloud.js?v=4';
+import { cussing } from './filter.js?v=4';
 
-export const MAX_NOTE = 300, MAX_IMAGES = 4;
+export const MAX_NOTE = 300, MAX_IMAGES = 4, MAX_MESSAGE = 500;
 export const COLORS = ['#0b6b57', '#b4442f', '#4b57b8', '#8a5a00', '#8b3a83', '#20697f', '#5b6b1f', '#a03560'];
 const PAGE = 20;
 
@@ -17,7 +18,7 @@ const text = (value, label, max, required = true) => {
 const cleanHandle = v => String(v ?? '').trim().toLowerCase().replace(/^@/, '');
 
 function emptyState() {
-  return { seq: 0, last: 0, me: null, users: [], posts: [], likes: [], echoes: [], saves: [], follows: [], friends: [], notices: [] };
+  return { seq: 0, last: 0, me: null, users: [], posts: [], likes: [], echoes: [], saves: [], follows: [], friends: [], notices: [], messages: [] };
 }
 
 // All operations on one loaded copy of the data. `images` queues blob writes for the same transaction.
@@ -105,11 +106,17 @@ function operations(s, images) {
       ((n.userId === a && n.actorId === b) || (n.userId === b && n.actorId === a))));
   }
 
+  // --- messages (s.messages is null while the shared table is missing) ---
+  const mail = () => s.messages ?? fail(503, "Messages aren't turned on yet.");
+  const chatWith = id => mail().filter(m => (m.from === s.me && m.to === id) || (m.from === id && m.to === s.me)).sort((a, b) => a.at - b.at);
+  const unreadMail = () => (s.messages ?? []).filter(m => m.to === s.me && !m.seen).length;
+  const letter = m => ({ id: m.id, body: m.body, at: m.at, mine: m.from === s.me, seen: m.seen });
+
   // --- shaping results ---
   const face = u => ({ handle: u.handle, name: u.name, color: u.color, photo: u.photo });
   const person = u => ({ ...face(u), bio: u.bio, following: s.me !== null && follows(s.me, u.id), friend: friendState(u.id), isMe: u.id === s.me });
   const unread = () => s.notices.filter(n => n.userId === s.me && !n.seen).length;
-  const self = () => s.me === null ? null : { ...face(user(s.me)), bio: user(s.me).bio, unread: unread() };
+  const self = () => s.me === null ? null : { ...face(user(s.me)), bio: user(s.me).bio, unread: unread(), mail: unreadMail() };
   function shape(p, echoer) {
     const parent = p.parentId === null ? null : s.posts.find(x => x.id === p.parentId);
     const tally = table => s[table].filter(x => x.postId === p.id);
@@ -179,7 +186,7 @@ function operations(s, images) {
     }],
     ['GET', /^\/pulse$/, ({ query }) => {
       const since = Number(query.get('since')) || Date.now();
-      return { unread: unread(), fresh: s.posts.filter(p => !p.isReply && p.userId !== s.me && p.at > since).length };
+      return { unread: unread(), mail: unreadMail(), fresh: s.posts.filter(p => !p.isReply && p.userId !== s.me && p.at > since).length };
     }],
     ['GET', /^\/feed$/, ({ query, before }) => query.get('tab') === 'friends'
       ? activity(new Set(friendIds(needMe())), before) : query.get('tab') === 'following'
@@ -191,6 +198,7 @@ function operations(s, images) {
       if (pictures.length > MAX_IMAGES) fail(400, `A note can have at most ${MAX_IMAGES} pictures.`);
       const note = text(body.body, 'Your note', MAX_NOTE, !pictures.length);
       const alts = pictures.map(x => ({ ...x, alt: text(x.alt, 'A description', 300, false) }));
+      if (cussing([note, ...alts.map(x => x.alt)].join(' '))) fail(400, CUSS);
       const parentId = body.parentId == null ? null : post(+body.parentId).id;
       return shape(createPost(s.me, note, parentId, now(), alts));
     }],
@@ -231,6 +239,40 @@ function operations(s, images) {
     ['GET', /^\/friends$/, () => {
       const id = needMe(), pending = (mine, other) => s.friends.filter(f => !f.accepted && f[mine] === id).map(f => person(user(f[other])));
       return { incoming: pending('to', 'from'), sent: pending('from', 'to'), friends: friendIds(id).map(x => person(user(x))) };
+    }],
+    ['GET', /^\/messages$/, () => {
+      needMe(); mail();
+      const ids = new Set([...s.messages.filter(m => m.from === s.me || m.to === s.me).map(m => (m.from === s.me ? m.to : m.from)), ...friendIds(s.me)]);
+      return { chats: [...ids].filter(user).map(id => {
+        const all = chatWith(id), last = all.at(-1);
+        return { person: person(user(id)), last: last ? letter(last) : null, unread: all.filter(m => m.to === s.me && !m.seen).length };
+      }).sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0)) };
+    }],
+    ['GET', /^\/messages\/(\w+)$/, ({ m }) => {
+      needMe();
+      const u = byHandle(m[1]);
+      return { person: person(u), messages: chatWith(u.id).slice(-200).map(letter) };
+    }],
+    ['POST', /^\/messages\/(\w+)$/, ({ m, body }) => {
+      needMe();
+      const u = byHandle(m[1]);
+      if (friendState(u.id) !== 'friends') fail(403, 'You can only message friends.');
+      const words = text(body.body, 'Your message', MAX_MESSAGE);
+      if (cussing(words)) fail(400, CUSS);
+      const sent = { id: nextId(), from: s.me, to: u.id, body: words, seen: false, at: now() };
+      mail().push(sent);
+      return letter(sent);
+    }],
+    ['POST', /^\/messages\/(\w+)\/seen$/, ({ m }) => {
+      needMe();
+      for (const x of chatWith(byHandle(m[1]).id)) if (x.to === s.me) x.seen = true;
+      return { mail: unreadMail() };
+    }],
+    ['DELETE', /^\/message\/(\d+)$/, ({ m }) => {
+      const x = mail().find(x => x.id === +m[1]) ?? fail(404, 'That message no longer exists.');
+      if (x.from !== needMe()) fail(403, 'You can only delete messages you sent.');
+      s.messages = s.messages.filter(y => y !== x);
+      return {};
     }],
     ['PUT', /^\/users\/(\w+)\/friend$/, setFriend(true)],
     ['DELETE', /^\/users\/(\w+)\/friend$/, setFriend(false)],
@@ -381,10 +423,17 @@ export function createRemoteApi(cloud) {
     deriveNotices(next);
     return next;
   };
+  // Chats refresh often, so they only fetch messages unless the rest is getting old.
+  const freshMail = async () => {
+    const c = cache;
+    if (!c || cacheFor !== cloud.uid || Date.now() - loadedAt > 60_000) return fresh();
+    c.messages = await cloud.messages();
+    return c;
+  };
   const run = async (method, path, body) => {
     if (method === 'POST' && path === '/logout') { await cloud.signOut(); cache = null; return {}; }
     if (method === 'POST' && path === '/login') fail(400, 'Sign in with your site account.');
-    const before = ready(await fresh());
+    const before = ready(await (method === 'GET' && path.startsWith('/messages') ? freshMail() : fresh()));
     if (method === 'GET') {
       const out = operations(before, { put() {}, delete() {} }).handle(method, path, body);
       return path === '/me' ? { ...out, profiles: [], shared: true } : out;
@@ -398,7 +447,7 @@ export function createRemoteApi(cloud) {
     if (method === 'POST' && path === '/signup') {
       const made = after.users.find(u => !before.users.some(x => x.id === u.id));
       made.id = cloud.uid; made.seenAt = 0; after.me = cloud.uid;
-      result = { user: { handle: made.handle, name: made.name, color: made.color, photo: null, bio: '', unread: 0 } };
+      result = { user: { handle: made.handle, name: made.name, color: made.color, photo: null, bio: '', unread: 0, mail: 0 } };
     }
     try { await cloud.save(before, after, uploads, removed); }
     catch (e) { cache = null; throw e; } // our copy may be out of date

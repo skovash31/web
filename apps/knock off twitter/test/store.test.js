@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createApi } from '../store.js';
+import { cussing, PATTERN } from '../filter.js';
+import { BAD, GOOD } from './words.js';
 
 function setup() {
   let state;
@@ -133,4 +136,41 @@ test('friend requests: ask, accept, feed, remove', async () => {
   assert.equal((await api('GET', '/notifications')).items[0].kind, 'friend_accept');
   assert.equal((await api('DELETE', '/users/bea/friend')).friend, 'none');
   await assert.rejects(api('PUT', '/users/abe/friend'), status(400));
+});
+
+test('friends can message each other, others cannot', async () => {
+  const { api, as } = setup();
+  await as('ann'); await as('ben'); await as('cat');
+  await assert.rejects(api('POST', '/messages/ann', { body: 'hi' }), status(403));
+  await as('ann'); await api('PUT', '/users/ben/friend');
+  await assert.rejects(api('POST', '/messages/ben', { body: 'too soon' }), status(403));
+  await as('ben'); await api('PUT', '/users/ann/friend');
+  const sent = await api('POST', '/messages/ann', { body: 'hello ann' });
+  await as('cat');
+  assert.equal((await api('GET', '/messages')).chats.length, 0);
+  assert.equal((await api('GET', '/messages/ann')).messages.length, 0);
+  await as('ann');
+  assert.equal((await api('GET', '/me')).user.mail, 1);
+  assert.equal((await api('GET', '/messages')).chats[0].last.body, 'hello ann');
+  await assert.rejects(api('DELETE', `/message/${sent.id}`), status(403));
+  assert.equal((await api('POST', '/messages/ben/seen')).mail, 0);
+  await api('DELETE', '/users/ben/friend');
+  await assert.rejects(api('POST', '/messages/ben', { body: 'still there?' }), status(403));
+  await as('ben'); await api('DELETE', `/message/${sent.id}`);
+  assert.equal((await api('GET', '/messages/ann')).messages.length, 0);
+});
+
+test('cuss words are blocked in notes, picture descriptions and messages', async () => {
+  const { api, as } = setup();
+  await as('ann'); await as('ben'); await api('PUT', '/users/ann/friend');
+  await as('ann'); await api('PUT', '/users/ben/friend');
+  for (const go of [api('POST', '/posts', { body: 'oh shit' }), api('POST', '/posts', { body: '', images: [pic('shit')] }), api('POST', '/messages/ben', { body: 'oh sh1t' })])
+    await assert.rejects(go, status(400));
+  assert.equal((await api('GET', '/feed')).posts.length, 0);
+});
+
+test('the filter catches disguises and leaves normal words alone', () => {
+  for (const s of BAD) assert.ok(cussing(s), s);
+  for (const s of GOOD) assert.ok(!cussing(s), s);
+  assert.ok(readFileSync(new URL('../supabase-setup.sql', import.meta.url), 'utf8').includes(`~ '${PATTERN}'`), 'run npm run filter');
 });

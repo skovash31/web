@@ -28,6 +28,7 @@ async function isStaff(u) {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('idleos:' + u.email.trim().toLowerCase()));
   return STAFF.includes([...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''));
 }
+export const CUSS = "No cuss words here. Change that and try again.";
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
 let fb = null, authReady, quiet = false;
@@ -106,14 +107,14 @@ export const Cloud = {
   // Everything, shaped like the in-browser data, so the same rules and pages work.
   async load() {
     const get = (table, query = '') => rest('GET', `${table}?select=*${query}`);
-    const [profiles, posts, likes, echoes, saves, follows, friends] = await Promise.all([
+    const [profiles, posts, likes, echoes, saves, follows, friends, messages] = await Promise.all([
       get('chatter_profiles'), get('chatter_posts', `&order=at.desc&limit=${LIMIT}`), get('chatter_likes'), get('chatter_echoes'),
-      Cloud.uid ? get('chatter_saves', `&uid=eq.${encodeURIComponent(Cloud.uid)}`) : [], get('chatter_follows'), get('chatter_friends'),
+      Cloud.uid ? get('chatter_saves', `&uid=eq.${encodeURIComponent(Cloud.uid)}`) : [], get('chatter_follows'), get('chatter_friends'), Cloud.messages(),
     ]);
     const have = new Set(posts.map(p => +p.id));
     const mark = list => list.filter(x => have.has(+x.post_id)).map(x => ({ postId: +x.post_id, userId: x.uid, at: +x.at }));
     const s = {
-      seq: 0, last: 0, me: null, notices: [],
+      seq: 0, last: 0, me: null, notices: [], messages,
       users: profiles.map(u => ({ id: u.uid, handle: u.handle, name: u.name, bio: u.bio, color: u.color, photo: u.photo == null ? null : +u.photo, sample: false, at: +u.at, seenAt: +u.seen_at })),
       posts: posts.map(p => ({ id: +p.id, userId: p.uid, parentId: p.parent_id != null && have.has(+p.parent_id) ? +p.parent_id : null,
         isReply: p.is_reply, body: p.body, at: +p.at, images: Array.isArray(p.images) ? p.images : [] })),
@@ -125,6 +126,15 @@ export const Cloud = {
     for (const p of s.posts) for (const i of p.images) owners.set(+i.id, p.userId);
     s.last = Math.max(0, ...s.posts.map(p => p.at));
     return s;
+  },
+
+  // Your private messages, newest 1000. null means the table hasn't been made yet.
+  async messages() {
+    if (!Cloud.uid) return [];
+    try {
+      const rows = await rest('GET', 'chatter_messages?select=*&order=at.desc&limit=1000');
+      return rows.map(m => ({ id: +m.id, from: m.from_uid, to: m.to_uid, body: m.body, seen: m.seen, at: +m.at }));
+    } catch (e) { if (e.status === 404) return null; throw e; }
   },
 
   // Sends what one action changed: `before` and `after` are the data around it.
@@ -170,6 +180,16 @@ export const Cloud = {
     for (const f of before.friends) if (!rb.has(k2(f)) && (f.from === me || f.to === me))
       await rest('DELETE', `chatter_friends?from_uid=eq.${q(f.from)}&to_uid=eq.${q(f.to)}`);
 
+    const wasMail = new Map((before.messages ?? []).map(m => [m.id, m])), mail = new Set((after.messages ?? []).map(m => m.id));
+    const read = new Map(); // who from -> newest message just read
+    for (const m of after.messages ?? []) {
+      const old = wasMail.get(m.id);
+      if (!old && m.from === me) await rest('POST', 'chatter_messages', { id: m.id, from_uid: me, to_uid: m.to, body: m.body });
+      else if (old && m.to === me && m.seen && !old.seen) read.set(m.from, Math.max(read.get(m.from) ?? 0, m.at));
+    }
+    for (const [from, at] of read) await rest('PATCH', `chatter_messages?from_uid=eq.${q(from)}&to_uid=eq.${q(me)}&at=lte.${at}&seen=is.false`, { seen: true });
+    for (const m of before.messages ?? []) if (m.from === me && !mail.has(m.id)) await rest('DELETE', `chatter_messages?id=eq.${m.id}`);
+
     for (const id of removed) {
       const who = owners.get(id);
       if (who === me || (who && Cloud.staff)) await call('DELETE', `/storage/v1/object/${BUCKET}/${q(who)}/${id}`).catch(e => console.warn('Picture not deleted', e));
@@ -196,6 +216,7 @@ async function call(method, path, body, extra = {}) {
   try { info = await r.json(); } catch { /* not JSON */ }
   console.warn('Idle Chatter server said', r.status, info);
   const code = info.code;
+  if (info.message === 'cuss_words') fail(400, CUSS);
   if (code === '23505') fail(409, info.message?.includes('handle') ? 'That handle is taken. Try another one.' : 'That already happened.');
   if (code === '23503') fail(404, 'That note or person no longer exists.');
   if (code === '23514') fail(400, "That doesn't fit. Check the length and try again.");
