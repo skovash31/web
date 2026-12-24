@@ -17,6 +17,10 @@ After signing in, the game lobby shows a player's ID. Players can share that ID,
 
 Game names also determine a unique lowercase `@name` (spaces and punctuation become underscores). @Names are reserved in Realtime Database and can be changed at any time, as long as the new @name is available. Existing accounts are assigned/reserved when they next open the game; if two existing names map to the same @name, the later account must choose another. Publish the rules in `accounts/firebase-database.rules.json` in the Firebase Realtime Database Rules console; otherwise @name reservation fails with a permission error. Username uniqueness is enforced by the database rules.
 
+### Publishing the rules
+
+The rules file in this repo is public, so it has placeholders (`OWNER_EMAIL`, `COOWNER_EMAIL_1`, `COOWNER_EMAIL_2`) instead of real emails. Swap in the real emails in the Firebase console before publishing, or publish `accounts/firebase-database.rules.private.json`, a copy with the real emails that Git ignores. Publishing the placeholders as they are locks every admin out. When you change the rules, change both files.
+
 ## Public FFA
 
 "Play Public FFA" in the lobby drops any signed-in player into a public Free For All room, no host needed. The first player in a room runs it in their browser; rounds start by themselves every few seconds once 2+ birds are in, a bot joins if you're alone, and if the player running the room leaves, everyone moves to a new one automatically. Private FFA rooms with codes are still hosted by the Owner and CoOwner.

@@ -295,17 +295,30 @@ const GAME_LINKS = {}; // filled in from STORE_APPS below
    - emoji (or image: "path/to/icon.png") is the app's icon
    - auto: true installs it for everyone on their first visit
      (they can still remove it)
-   - only: ["email", ...] shows the app just to those signed-in accounts
+   - only: ["fingerprint", ...] shows the app just to those signed-in accounts
+     Never put a real email here, everyone can read this file. To get an
+     email's fingerprint, open this site, press F12 and run in the Console:
+       await emailFingerprint("someone@example.com")
      (Google accounts, or email accounts with a verified email)
      Note: this only hides the app. The page itself is still a normal
      page on the site, so don't put real secrets in it.
    ===================================================================== */
+// Turns an email into a one-way code, so no real emails are in this file
+async function emailFingerprint(email) {
+  const bytes = new TextEncoder().encode("idleos:" + String(email).trim().toLowerCase());
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
 const STORE_APPS = [
   { id: "birdquest", name: "Bird Quest X", info: "Game", url: "BirdQuestX/index.html", art: "birdquest", w: 720, h: 470, auto: true },
   { id: "catinc", name: "Cat Inc", info: "Game", url: "https://extra.thatoneidlecat.shop/horror%20game/", art: "catinc", w: 680, h: 470, auto: true },
   { id: "paint", name: "Paint", info: "Draw pictures", url: "apps/paint.html", art: "paint", w: 820, h: 560 },
   { id: "secret", name: "Secret App", info: "Shh...", url: "extra/Secret/index.html", emoji: "🔒", w: 900, h: 560,
-    only: ["gabrielkovash7@gmail.com", "jrf14@gmail.com", "gabriel@thatoneidlecat.shop"] },
+    only: [
+      "bb76fafa3d5cd9397a18faacfde7f4237f5d1c0201e62118b549f8d1c3e5fbb3",
+      "c4df231c9c7d527818f08586b223fddf965771a84187ac930483c2ee5b226339",
+      "f9161ea75107a674febeddf2155b18357f6d0af54afb93496522f7441ed409b0"
+    ] },
 ];
 
 (() => {
@@ -727,7 +740,7 @@ function storeVisible(a) {
   if (!storeOk(a)) return false;
   if (!a.only) return true;
   const u = acct.user;
-  return !!(u && u.emailVerified && u.email && a.only.map(e => e.toLowerCase()).includes(u.email.toLowerCase()));
+  return !!(u && u.emailVerified && acct.fingerprint && a.only.includes(acct.fingerprint));
 }
 // Everything ever installed here (kept even while a members-only app is hidden)
 function savedIds() {
@@ -900,7 +913,7 @@ function aboutApp(body) {
 
 /* ---------- Accounts: one account for the whole site (the same one Bird Quest X uses) ---------- */
 const BQX_ACCOUNT = "birdQuestXAccount";
-const acct = { ready: false, fb: null, user: null, profile: null, avatar: "", error: "" };
+const acct = { ready: false, fb: null, user: null, fingerprint: "", profile: null, avatar: "", error: "" };
 const acctViews = new Set();
 let afterSignIn = null;   // app to open once someone signs in (e.g. Bird Quest X sent them here)
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -966,11 +979,14 @@ import("./BirdQuestX/accounts/firebase.js?v=5").then(fb => {
   acct.fb = fb;
   fb.onAuthStateChanged(fb.auth, async user => {
     const was = acct.ready && acct.user?.uid;
-    acct.user = user; acct.profile = null; acct.avatar = "";
+    acct.user = user; acct.fingerprint = ""; acct.profile = null; acct.avatar = "";
     if (acct.ready && was !== (user?.uid || undefined)) syncBirdQuest(user); else if (!acct.ready) syncBirdQuestQuiet(user);
     acct.ready = true;
     acctChanged();
     if (!user) return;
+    if (user.email) emailFingerprint(user.email).then(code => {
+      if (acct.user === user) { acct.fingerprint = code; acctChanged(); }
+    }).catch(e => console.warn("Could not check members-only apps:", e));
     if (afterSignIn) {
       const next = afterSignIn; afterSignIn = null;
       const w = wins.get("account"); if (w) closeWin(w);

@@ -83,12 +83,14 @@ const PUBLIC_ROOM_PREFIX = 'bqx-public-'; // random matches for players with acc
 const GUEST_ROOM_PREFIX = 'bqx-guest-';   // random matches for guests (no account)
 const PROOF_TIMEOUT = 8000;               // ms to prove you really have an account
 
-// Admin accounts and their tags. The database rules check these same emails,
+// Admin accounts and their tags. These are one-way fingerprints of the emails, never
+// the emails themselves (get one with emailFingerprint("...") in the homepage's console).
+// The database rules check the real emails,
 // so editing this file can open the panel but can't make it work for anyone else.
 const STAFF = {
-    'jrfdude14@gmail.com': 'Owner',
-    'gabrielkovash7@gmail.com': 'CoOwner',
-    'gabriel@thatoneidlecat.shop': 'CoOwner'
+    '52e73c3724b7f69fee22f699a0a2f69234e75f21e910400e03ac314b4ec610dc': 'Owner',
+    'bb76fafa3d5cd9397a18faacfde7f4237f5d1c0201e62118b549f8d1c3e5fbb3': 'CoOwner',
+    'f9161ea75107a674febeddf2155b18357f6d0af54afb93496522f7441ed409b0': 'CoOwner'
 };
 const TAG_COLORS = { Owner: '#ffb400', CoOwner: '#7fb2ff', Tester: '#5ee08a' };
 const TESTER_USERNAME = 'tester'; // this @name always gets a Tester tag (can't be turned off)
@@ -851,6 +853,7 @@ async function handleAuthState(user) {
     friendRefs = [];
     signedInUser = user;
     updateAdminFab();
+    const staffChecked = checkStaffRole(user);
     staffTags = {};
     fixedTags = {};
     profileData = null;
@@ -899,6 +902,7 @@ async function handleAuthState(user) {
     })();
 
     try {
+        await staffChecked;
         await profileInitialization;
     } catch (error) {
         profileInitialization = Promise.resolve();
@@ -1324,9 +1328,26 @@ function updateModeNote(user) {
    database rules only let that account read all players or ban anyone.
    ===================================================================== */
 
+let staffCheck = { user: null, role: null }; // filled in by checkStaffRole after signing in
+
 function staffRole(user = signedInUser) {
-    if (!user || !user.emailVerified) return null;
-    return STAFF[String(user.email || '').toLowerCase()] || null;
+    if (!user || !user.emailVerified || staffCheck.user !== user) return null;
+    return staffCheck.role;
+}
+
+// Must make the same code as emailFingerprint in the site's index.html
+async function checkStaffRole(user) {
+    if (!user || !user.email) return;
+    try {
+        const bytes = new TextEncoder().encode('idleos:' + user.email.trim().toLowerCase());
+        const hash = await crypto.subtle.digest('SHA-256', bytes);
+        const code = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+        if (signedInUser !== user) return;
+        staffCheck = { user, role: STAFF[code] || null };
+        updateModeNote(user);
+    } catch (error) {
+        console.error('Could not check staff role:', error);
+    }
 }
 
 function isAdmin(user = signedInUser) {
