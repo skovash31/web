@@ -118,6 +118,7 @@ function operations(s, images) {
       parentHandle: parent ? user(parent.userId).handle : null, author: face(user(p.userId)),
       replies: s.posts.filter(x => x.parentId === p.id).length, likes: likes.length, echoes: echoes.length,
       liked: mine(likes), echoed: mine(echoes), saved: mine(tally('saves')), mine: p.userId === s.me,
+      canDelete: s.me !== null && (p.userId === s.me || !!s.staff),
       echoedBy: echoer ? { name: echoer.name, handle: echoer.handle } : null };
   }
   function page(entries, before) {
@@ -201,7 +202,7 @@ function operations(s, images) {
     }],
     ['DELETE', /^\/posts\/(\d+)$/, ({ m }) => {
       const p = post(+m[1]);
-      if (p.userId !== needMe()) fail(403, 'You can only delete your own notes.');
+      if (p.userId !== needMe() && !s.staff) fail(403, 'You can only delete your own notes.');
       p.images.forEach(i => images.delete(i.id));
       s.posts = s.posts.filter(x => x !== p);
       s.posts.forEach(x => { if (x.parentId === p.id) x.parentId = null; });
@@ -376,6 +377,7 @@ export function createRemoteApi(cloud) {
     const next = structuredClone(s);
     next.me = cloud.uid && next.users.some(u => u.id === cloud.uid) ? cloud.uid : null;
     next.notices = [];
+    next.staff = !!cloud.staff && next.me !== null;
     deriveNotices(next);
     return next;
   };
@@ -399,7 +401,7 @@ export function createRemoteApi(cloud) {
       result = { user: { handle: made.handle, name: made.name, color: made.color, photo: null, bio: '', unread: 0 } };
     }
     await cloud.save(before, after, uploads, removed);
-    cache = { ...after, me: null, notices: [] }; loadedAt = Date.now() - 4000; // check the server again soon
+    cache = { ...after, me: null, notices: [], staff: false }; loadedAt = Date.now() - 4000; // check the server again soon
     return result;
   };
   // One change at a time, so each starts from the last one's result.

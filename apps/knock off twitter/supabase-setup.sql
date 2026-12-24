@@ -7,6 +7,16 @@
 create or replace function public.chatter_me() returns text language sql stable as $$
   select case when auth.jwt()->>'iss' = 'https://securetoken.google.com/bird-quest-x' then auth.jwt()->>'sub' end
 $$;
+-- The Owner and CoOwners: a verified email whose one-way code is in this list
+-- (the same codes IDLE OS and Idle Tube use, so no emails are written here).
+create or replace function public.chatter_staff() returns boolean language sql stable as $$
+  select public.chatter_me() is not null
+    and auth.jwt()->>'email_verified' = 'true'
+    and encode(sha256(convert_to('idleos:' || lower(trim(auth.jwt()->>'email')), 'UTF8')), 'hex') in (
+      'bb76fafa3d5cd9397a18faacfde7f4237f5d1c0201e62118b549f8d1c3e5fbb3',
+      'c4df231c9c7d527818f08586b223fddf965771a84187ac930483c2ee5b226339',
+      'f9161ea75107a674febeddf2155b18357f6d0af54afb93496522f7441ed409b0')
+$$;
 create or replace function public.chatter_now() returns bigint language sql stable as $$
   select (extract(epoch from clock_timestamp()) * 1000)::bigint
 $$;
@@ -113,7 +123,7 @@ create policy "read" on public.chatter_posts for select to anon, authenticated u
 drop policy if exists "post own" on public.chatter_posts;
 create policy "post own" on public.chatter_posts for insert to anon, authenticated with check (uid = public.chatter_me());
 drop policy if exists "delete own" on public.chatter_posts;
-create policy "delete own" on public.chatter_posts for delete to anon, authenticated using (uid = public.chatter_me());
+create policy "delete own" on public.chatter_posts for delete to anon, authenticated using (uid = public.chatter_me() or public.chatter_staff());
 
 do $$ declare t text; begin
   foreach t in array array['chatter_likes','chatter_echoes','chatter_saves'] loop
@@ -162,3 +172,7 @@ with check (
   and name ~ '^[A-Za-z0-9]+/[0-9]{1,16}$'
   and (storage.foldername(name))[1] = public.chatter_me()
 );
+-- The Owner and CoOwners can delete any picture (when they delete someone's note).
+drop policy if exists "Idle Chatter: staff delete" on storage.objects;
+create policy "Idle Chatter: staff delete" on storage.objects for delete to anon, authenticated
+using (bucket_id = 'idle-chatter' and public.chatter_staff());

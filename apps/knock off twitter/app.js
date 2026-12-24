@@ -293,7 +293,8 @@ function noteCard(p, { focus = false } = {}) {
     return b;
   };
   const remove = () => {
-    formDialog({ title: 'Delete this note?', note: "This can't be undone. Replies from other people stay up.", fields: [], submit: 'Delete note',
+    formDialog({ title: p.mine ? 'Delete this note?' : `Delete @${p.author.handle}'s note?`,
+      note: p.mine ? "This can't be undone. Replies from other people stay up." : "You're deleting this as an admin. This can't be undone. Replies stay up.", fields: [], submit: 'Delete note',
       action: async () => {
         await api('DELETE', `/posts/${p.id}`);
         toast('Note deleted');
@@ -321,7 +322,7 @@ function noteCard(p, { focus = false } = {}) {
         toggle('echo', 'echoed', 'echoes', 'Echo to your followers'),
         toggle('like', 'liked', 'likes', 'Like'),
         toggle('save', 'saved', null, 'Save privately'),
-        p.mine && h('button', { class: 'act last', title: 'Delete', 'aria-label': 'Delete', onclick: remove }, icon('trash')))));
+        (p.mine || p.canDelete) && h('button', { class: 'act last', title: p.mine ? 'Delete' : 'Delete (admin)', 'aria-label': p.mine ? 'Delete' : 'Delete as admin', onclick: remove }, icon('trash')))));
 }
 
 function followButton(u, after) {

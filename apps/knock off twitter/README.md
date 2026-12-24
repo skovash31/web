@@ -14,6 +14,9 @@ project (the same one as Idle Tube). Anyone can read notes; only signed-in peopl
 profile can post, and people can only change or delete their own things. Saved notes are
 private. Notifications are worked out from the data, so there is nothing extra to store.
 
+The Owner and CoOwners (the same accounts as IDLE OS and Idle Tube, with a verified email)
+see a delete button on every note and can remove anyone's note and its pictures.
+
 Setup (once):
 1. Supabase > Authentication > Third-Party Auth must have Firebase with project ID `bird-quest-x`
    (already done for Idle Tube).

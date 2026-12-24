@@ -19,6 +19,14 @@ const ERRORS = {
   'popup-closed-by-user': '', 'cancelled-popup-request': '', 'user-disabled': 'This account has been turned off.',
   'unauthorized-domain': "Sign-in isn't turned on for this web address yet.",
 };
+// One-way codes for the Owner and CoOwners, the same as IDLE OS and Idle Tube. This only
+// shows the delete buttons; supabase-setup.sql decides what they can really do.
+const STAFF = ['bb76fafa3d5cd9397a18faacfde7f4237f5d1c0201e62118b549f8d1c3e5fbb3', 'c4df231c9c7d527818f08586b223fddf965771a84187ac930483c2ee5b226339', 'f9161ea75107a674febeddf2155b18357f6d0af54afb93496522f7441ed409b0'];
+async function isStaff(u) {
+  if (!u?.email || !u.emailVerified || !crypto.subtle) return false;
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('idleos:' + u.email.trim().toLowerCase()));
+  return STAFF.includes([...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''));
+}
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
 let fb = null, authReady, quiet = false;
@@ -27,6 +35,7 @@ const owners = new Map(); // picture id -> the account folder it's in
 export const Cloud = {
   on: false,        // true once the shared tables answer
   user: null,       // the signed-in site account
+  staff: false,     // the Owner or a CoOwner
   onchange: null,   // called when someone signs in or out
   get uid() { return Cloud.user?.uid ?? null; },
   get name() { return Cloud.user ? Cloud.user.displayName || (Cloud.user.email || '').split('@')[0] : ''; },
@@ -40,8 +49,9 @@ export const Cloud = {
         import('../../BirdQuestX/accounts/firebase.js?v=6').then(m => {
           fb = m;
           let first = true;
-          m.onAuthStateChanged(m.auth, user => {
+          m.onAuthStateChanged(m.auth, async user => {
             const changed = (user?.uid ?? null) !== Cloud.uid;
+            Cloud.staff = await isStaff(user).catch(() => false);
             Cloud.user = user;
             if (first) { first = false; done(); } else if (changed && !quiet) Cloud.onchange?.();
           });
@@ -119,7 +129,7 @@ export const Cloud = {
     const oldPosts = new Set(before.posts.map(p => p.id));
     for (const p of after.posts) if (!oldPosts.has(p.id))
       await rest('POST', 'chatter_posts', { id: p.id, uid: p.userId, parent_id: p.parentId, body: p.body, images: p.images });
-    for (const id of gone) await rest('DELETE', `chatter_posts?id=eq.${id}&uid=eq.${q(me)}`);
+    for (const id of gone) await rest('DELETE', `chatter_posts?id=eq.${id}`); // the server only allows your own, or staff
 
     for (const [key, table] of [['likes', 'chatter_likes'], ['echoes', 'chatter_echoes'], ['saves', 'chatter_saves']]) {
       const k = x => `${x.postId}:${x.userId}`;
@@ -143,8 +153,9 @@ export const Cloud = {
     for (const f of before.friends) if (!rb.has(k2(f)) && (f.from === me || f.to === me))
       await rest('DELETE', `chatter_friends?from_uid=eq.${q(f.from)}&to_uid=eq.${q(f.to)}`);
 
-    for (const id of removed) if (owners.get(id) === me) {
-      await call('DELETE', `/storage/v1/object/${BUCKET}/${q(me)}/${id}`).catch(e => console.warn('Picture not deleted', e));
+    for (const id of removed) {
+      const who = owners.get(id);
+      if (who === me || (who && Cloud.staff)) await call('DELETE', `/storage/v1/object/${BUCKET}/${q(who)}/${id}`).catch(e => console.warn('Picture not deleted', e));
     }
   },
 
