@@ -120,6 +120,32 @@ button{cursor:pointer;border:0;background:none;padding:0}
   #run button{padding:0 7px}
   #top{gap:12px;padding:0 12px}
 }
+/* ---------- accounts ---------- */
+#acct{height:28px;max-width:220px;display:flex;align-items:center;gap:8px;padding:0 10px 0 3px;border-radius:14px;background:#ffffff80;font-size:13.5px;font-weight:600}
+#acct:hover{background:var(--white)}
+#acct .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{width:22px;height:22px;flex:none;border-radius:50%;background:var(--blue) center/cover no-repeat;color:var(--white);display:grid;place-items:center;font-size:12px;font-weight:700;image-rendering:pixelated}
+.acct{padding:18px 22px 22px;user-select:text;-webkit-user-select:text}
+.acct h3{margin:0;font-size:22px}
+.acct>p{margin:4px 0 14px;color:var(--mute)}
+.acct form{display:grid;gap:10px}
+.acct label{display:grid;gap:4px;font-size:13.5px;font-weight:600}
+.acct input{height:38px;padding:0 11px;border-radius:9px;border:2px solid var(--line);background:var(--white);font-size:15px;user-select:text;-webkit-user-select:text}
+.acct input:focus{outline:0;border-color:var(--blue)}
+.acct .seg{margin-bottom:14px;align-self:flex-start;display:inline-flex}
+.acct .wide{width:100%;padding:10px 15px}
+.acct .alt{width:100%;padding:9px 15px;border-radius:9px;border:2px solid var(--line);font-weight:600}
+.acct .alt:hover{background:var(--line)}
+.acct .or{margin:12px 0;text-align:center;color:var(--mute);font-size:13px}
+.acct .err{margin:10px 0 0;min-height:1.3em;color:#c62828;font-size:13.5px;font-weight:600}
+.acct .err.ok{color:var(--mute)}
+.acct .me{display:flex;align-items:center;gap:14px;margin:6px 0 14px}
+.acct .me .av{width:64px;height:64px;font-size:28px}
+.acct .me b{display:block;font-size:19px}
+.acct .me small{display:block;color:var(--mute);font-size:13.5px;overflow-wrap:anywhere}
+.acct .rows .row:last-child{border:0}
+.acct button:disabled{opacity:.6;cursor:wait}
+@media (max-width:640px){#acct .nm{display:none}#acct{padding:0 3px}}
 /* ---------- loading screen ---------- */
 #boot{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:var(--blue);color:var(--ink);transition:opacity .45s ease,visibility .45s;cursor:pointer}
 #boot.done{opacity:0;visibility:hidden}
@@ -149,6 +175,7 @@ button{cursor:pointer;border:0;background:none;padding:0}
   </div>
   <nav id="icons" aria-label="Apps"></nav>
   <div id="top">
+    <button id="acct" type="button" aria-label="Account"><span class="av"></span><span class="nm">Sign in</span></button>
     <span id="clock"></span>
     <span id="batt" hidden><span id="cell"><i></i></span><span id="pct"></span></span>
     <b>IDLE OS</b>
@@ -191,6 +218,7 @@ const ICON = {
   catinc: tile('<circle cx="32" cy="32" r="18" fill="#03aefe"/><path d="M17 25C28 23 39 31 43 45M22 18C35 18 45 28 48 40M15 36C24 35 32 41 34 49" fill="none" stroke="#fffc00" stroke-width="2.5" stroke-linecap="round"/>'),
   settings: tile('<g stroke="#07293b" stroke-width="4" stroke-linecap="round"><path d="M15 22H49M15 42H49"/></g><circle cx="25" cy="22" r="7" fill="#03aefe" stroke="#ffffff" stroke-width="3"/><circle cx="40" cy="42" r="7" fill="#03aefe" stroke="#ffffff" stroke-width="3"/>'),
   about: tile('<circle cx="32" cy="19" r="4.500" fill="#03aefe"/><path d="M27 30H33V46M26 46H40" fill="none" stroke="#03aefe" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'),
+  account: tile('<circle cx="32" cy="25" r="10" fill="#03aefe"/><path d="M14 51C16 40 24 36 32 36C40 36 48 40 50 51Z" fill="#03aefe"/>'),
   web: tile('<g fill="none" stroke="#07293b" stroke-width="4" stroke-linecap="round"><circle cx="29" cy="29" r="12"/><path d="M38 38L48 48"/></g>')
 };
 
@@ -198,6 +226,7 @@ const ICON = {
 const APPS = {
   birdquest: { name: "Bird Quest X", info: "Game", w: 720, h: 470, desk: true, mount: needsLink },
   catinc:    { name: "Cat Inc", info: "Game", w: 680, h: 470, desk: true, mount: needsLink },
+  account:   { name: "Account", info: "Sign in, sign up or log out", w: 400, h: 560, mount: accountApp },
   settings:  { name: "Settings", info: "Stars, clock and icons", w: 470, h: 440, mount: settingsApp },
   about:     { name: "About", info: "What this is", w: 390, h: 330, mount: aboutApp }
 };
@@ -407,6 +436,198 @@ function aboutApp(body) {
   body.append(el("div", "about", `<h3>IDLE OS</h3><p>A tiny desktop that lives in your browser.</p>
     <dl><dt>Made by</dt><dd>ThatOneIdleCat</dd><dt>Apps</dt><dd>${Object.keys(APPS).length}</dd><dt>Search shortcut</dt><dd>Ctrl + K</dd></dl>
     <div class="links"><a href="https://www.youtube.com/@ThatOneIdleCat" target="_blank" rel="noopener">YouTube</a><a href="main%20menu/privacy.html">Privacy Policy</a></div>`));
+}
+
+/* ---------- Accounts: one account for the whole site (the same one Bird Quest X uses) ---------- */
+const BQX_ACCOUNT = "birdQuestXAccount";
+const acct = { ready: false, fb: null, user: null, profile: null, avatar: "", error: "" };
+const acctViews = new Set();
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+             set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
+             del: k => { try { localStorage.removeItem(k); } catch {} } };
+const AVATAR_OK = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const displayName = () => acct.profile?.name || acct.user?.displayName || (acct.user?.email || "").split("@")[0] || "Player";
+const AUTH_ERRORS = {
+  "invalid-credential": "Wrong email or password.", "wrong-password": "Wrong email or password.",
+  "user-not-found": "Wrong email or password.", "invalid-login-credentials": "Wrong email or password.",
+  "email-already-in-use": "That email already has an account. Log in instead.",
+  "weak-password": "Use a password with at least 6 characters.", "invalid-email": "That email doesn't look right.",
+  "missing-password": "Type your password.", "too-many-requests": "Too many tries. Wait a bit and try again.",
+  "network-request-failed": "No connection. Check your internet and try again.",
+  "popup-blocked": "Your browser blocked the Google window. Allow pop-ups and try again.",
+  "popup-closed-by-user": "", "cancelled-popup-request": "", "user-disabled": "This account has been turned off."
+};
+function fbError(e) {
+  const code = (e?.code || (String(e?.message).match(/auth\/([a-z-]+)/) || [])[0] || "").replace("auth/", "");
+  if (code in AUTH_ERRORS) return AUTH_ERRORS[code];
+  return String(e?.message || e).replace("Firebase: ", "").replace(/\s*\(auth\/[^)]+\)\.?/, "").replace(/^Error$/, "") || "Something went wrong. Try again.";
+}
+
+function acctChanged() {
+  const chip = $("#acct"), av = $(".av", chip);
+  if (acct.user) {
+    $(".nm", chip).textContent = displayName();
+    paintAvatar(av);
+    chip.setAttribute("aria-label", "Account: " + displayName());
+  } else {
+    $(".nm", chip).textContent = acct.ready ? "Sign in" : "Account";
+    av.style.backgroundImage = ""; av.textContent = "";
+    chip.setAttribute("aria-label", "Account: sign in");
+  }
+  acctViews.forEach(draw => draw());
+}
+function paintAvatar(av) {
+  const ok = acct.avatar && acct.avatar.length <= 60000 && AVATAR_OK.test(acct.avatar);
+  av.style.backgroundImage = ok ? `url("${acct.avatar}")` : "";
+  av.textContent = ok ? "" : displayName().charAt(0).toUpperCase();
+}
+
+// Keep Bird Quest X's saved account in step with the site's
+function syncBirdQuest(user) {
+  if (user) {
+    let saved = null; try { saved = JSON.parse(ls.get(BQX_ACCOUNT)); } catch {}
+    if (!saved || saved.uid !== user.uid) {
+      if (saved) { ls.del("birdQuestXName"); ls.del("birdQuestXAvatar"); } // someone else's name and picture
+      ls.set(BQX_ACCOUNT, JSON.stringify({ username: user.displayName || user.email || "Player", playerId: user.uid, uid: user.uid, loggedIn: true }));
+    }
+    ls.del("birdQuestXGuest");
+  } else {
+    ls.del(BQX_ACCOUNT);
+  }
+  // An open Bird Quest X window reloads so it notices
+  const bq = wins.get("birdquest"), frame = bq && $("iframe", bq.node);
+  if (frame && acct.ready) frame.src = frame.src;
+}
+
+import("./BirdQuestX/accounts/firebase.js?v=5").then(fb => {
+  acct.fb = fb;
+  fb.onAuthStateChanged(fb.auth, async user => {
+    const was = acct.ready && acct.user?.uid;
+    acct.user = user; acct.profile = null; acct.avatar = "";
+    if (acct.ready && was !== (user?.uid || undefined)) syncBirdQuest(user); else if (!acct.ready) syncBirdQuestQuiet(user);
+    acct.ready = true;
+    acctChanged();
+    if (!user) return;
+    try {
+      const [profile, avatar] = await Promise.all([
+        fb.get(fb.ref(fb.database, `users/${user.uid}/profile`)),
+        fb.get(fb.ref(fb.database, `users/${user.uid}/avatar`))
+      ]);
+      if (acct.user !== user) return;
+      acct.profile = profile.val(); acct.avatar = avatar.val() || "";
+      acctChanged();
+    } catch (e) { console.warn("Could not load profile:", e); }
+  });
+}).catch(e => { console.error("Accounts could not load:", e); acct.error = "Accounts couldn't load. Check your connection and reload."; acct.ready = true; acctChanged(); });
+
+// First look at the page: only fix Bird Quest X's saved account, don't reload anything
+function syncBirdQuestQuiet(user) {
+  const bq = wins.get("birdquest");
+  if (bq) { syncBirdQuest(user); return; }
+  if (user) {
+    let saved = null; try { saved = JSON.parse(ls.get(BQX_ACCOUNT)); } catch {}
+    if (!saved || saved.uid !== user.uid) syncBirdQuest(user);
+  } else if (ls.get(BQX_ACCOUNT)) {
+    ls.del(BQX_ACCOUNT);
+  }
+}
+
+$("#acct").onclick = () => openApp("account");
+
+function accountApp(body, win) {
+  const box = el("div", "acct"); body.append(box);
+  let tab = "login";
+  const say = (msg, ok) => { const e = $(".err", box); if (e) { e.textContent = msg; e.classList.toggle("ok", !!ok); } };
+  const busy = on => box.querySelectorAll("button, input").forEach(c => { c.disabled = on; });
+  async function run(job) {
+    if (!acct.fb) return say(acct.error || "Still loading, try again in a second.");
+    busy(true); say("Working...", true);
+    try { await job(acct.fb); say(""); }
+    catch (e) { say(fbError(e)); }
+    finally { busy(false); }
+  }
+
+  function draw() {
+    if (!acct.ready) { box.innerHTML = `<h3>Account</h3><p>Loading...</p>`; return refit(win); }
+    if (acct.user) drawSignedIn(); else drawSignedOut();
+    refit(win);
+  }
+
+  function drawSignedOut() {
+    box.innerHTML = `<h3>${tab === "login" ? "Log in" : "Create an account"}</h3>
+      <p>One account for the whole site, Bird Quest X included.</p>
+      <div class="seg" role="group" aria-label="Log in or sign up">
+        <button type="button" data-tab="login" aria-pressed="${tab === "login"}">Log in</button>
+        <button type="button" data-tab="signup" aria-pressed="${tab === "signup"}">Sign up</button>
+      </div>
+      ${tab === "login" ? `<form>
+        <label>Email <input type="email" name="email" autocomplete="email" required></label>
+        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn wide" type="submit">Log in</button>
+      </form>` : `<form>
+        <label>Name <input type="text" name="name" maxlength="16" autocomplete="nickname" required></label>
+        <label>Email <input type="email" name="email" autocomplete="email" required></label>
+        <label>Password <input type="password" name="password" autocomplete="new-password" minlength="6" required></label>
+        <label>Confirm password <input type="password" name="confirm" autocomplete="new-password" minlength="6" required></label>
+        <button class="btn wide" type="submit">Create account</button>
+      </form>`}
+      <div class="or">or</div>
+      <button class="alt" type="button" data-google>Continue with Google</button>
+      <p class="err" role="alert">${esc(acct.error)}</p>`;
+    box.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); $("input", box)?.focus(); });
+    $("form", box).onsubmit = e => {
+      e.preventDefault();
+      const f = e.target.elements;
+      if (tab === "login") {
+        run(fb => fb.signInWithEmailAndPassword(fb.auth, f.email.value.trim(), f.password.value));
+      } else {
+        const name = f.name.value.replace(/\s+/g, " ").trim().slice(0, 16);
+        if (!name) return say("Pick a name.");
+        if (f.password.value !== f.confirm.value) return say("The passwords don't match.");
+        run(async fb => {
+          const cred = await fb.createUserWithEmailAndPassword(fb.auth, f.email.value.trim(), f.password.value);
+          await fb.updateProfile(cred.user, { displayName: name });
+          ls.set("birdQuestXName", name);
+          acctChanged();
+        });
+      }
+    };
+    $("[data-google]", box).onclick = () => run(fb => fb.signInWithPopup(fb.auth, new fb.GoogleAuthProvider()));
+  }
+
+  function drawSignedIn() {
+    const handle = acct.profile?.username;
+    box.innerHTML = `<h3>Account</h3>
+      <div class="me"><span class="av"></span><div><b>${esc(displayName())}</b>
+        ${handle ? `<small>@${esc(handle)}</small>` : ""}<small>${esc(acct.user.email || "")}</small></div></div>
+      <div class="rows">
+        <div class="row"><div>Bird Quest X<small>You're signed in there too</small></div><button class="btn" type="button" data-play>Play</button></div>
+        <div class="row"><div>Name and picture<small>In Bird Quest X, tap your name in the corner</small></div></div>
+        <div class="row"><div>Log out<small>Signs you out of the whole site</small></div><button class="btn" type="button" data-out>Log out</button></div>
+      </div>
+      <p class="err" role="alert"></p>`;
+    paintAvatar($(".av", box));
+    $("[data-play]", box).onclick = () => openApp("birdquest");
+    $("[data-out]", box).onclick = () => run(async fb => {
+      await fb.signOut(fb.auth);
+      ["birdQuestXName", "birdQuestXAvatar", "birdQuestXGuest"].forEach(ls.del);
+    });
+  }
+
+  acctViews.add(draw);
+  draw();
+  return { destroy: () => acctViews.delete(draw), focus: $("input", box) || box };
+}
+
+// Grow or shrink a window to fit what's inside (unless it's maximized)
+function refit(win) {
+  if (!win || win.max || !win.node.isConnected) return;
+  const a = area();
+  win.node.style.height = "auto";
+  win.h = Math.min(win.node.offsetHeight, a.h - 24);
+  win.y = clamp(win.y, 0, Math.max(0, a.h - win.h));
+  place(win);
 }
 
 /* ---------- shown until a game has a link ---------- */
