@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Idle Cat Clicker</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+:root{--bg:#eaf7ff;--card:#fff;--ink:#07293b;--mute:#5a7486;--line:#cfe6f3;--blue:#00aaff;--yellow:#ffef00;--ok:#1f9d55}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1824;--card:#15222f;--ink:#e8f4fb;--mute:#8aa3b4;--line:#2a3e50}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;grid-template-columns:minmax(260px,1fr) minmax(280px,380px);user-select:none;-webkit-user-select:none;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+/* left: the cat */
+.play{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;min-height:0;overflow:hidden}
+.count{text-align:center}
+.count b{display:block;font-size:clamp(28px,5vw,40px);font-weight:800;letter-spacing:-.02em}
+.count span{color:var(--mute);font-weight:600}
+#cat{width:min(62vw,300px,52vh);aspect-ratio:1;border:0;padding:0;background:none;border-radius:50%;transition:transform .07s}
+#cat:hover{transform:scale(1.03)}
+#cat:active{transform:scale(.94)}
+#cat:focus-visible{outline:4px solid var(--blue);outline-offset:6px}
+#cat svg{width:100%;height:100%;filter:drop-shadow(0 10px 18px #07293b33)}
+.pop{position:absolute;pointer-events:none;font-weight:800;font-size:20px;color:var(--ink);animation:up .9s ease-out forwards}
+@keyframes up{to{transform:translateY(-70px);opacity:0}}
+#frenzy{font-weight:700;color:#b06d00;min-height:1.4em}
+#fish{position:absolute;width:64px;height:64px;border:0;background:none;padding:0;animation:bob 1.2s ease-in-out infinite alternate}
+#fish[hidden]{display:none}
+@keyframes bob{to{transform:translateY(-10px) rotate(8deg)}}
+/* right: the shop */
+.shop{background:var(--card);border-left:2px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:6px;padding:10px 10px 0}
+.tabs button,.amt button{border:2px solid var(--line);background:var(--card);border-radius:10px;padding:6px 10px;font-weight:700;font-size:14px}
+.tabs button[aria-pressed=true],.amt button[aria-pressed=true]{background:var(--yellow);border-color:var(--yellow);color:#07293b}
+.amt{display:flex;gap:6px;padding:8px 10px;align-items:center;color:var(--mute);font-size:13px;font-weight:600}
+.list{flex:1;overflow:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:8px}
+.item{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;text-align:left;border:2px solid var(--line);background:var(--card);border-radius:14px;padding:8px 10px}
+.item:not(:disabled):hover{border-color:var(--blue)}
+.item:disabled{opacity:.45;cursor:default}
+.item .ic{font-size:30px;text-align:center}
+.item b{display:block}
+.item small{color:var(--mute);display:block}
+.item .own{font-size:22px;font-weight:800;color:var(--mute)}
+.item .cost{font-weight:700;color:var(--ok)}
+.item:disabled .cost{color:#c0392b}
+.none{color:var(--mute);text-align:center;padding:20px 10px}
+.stats{padding:0 4px}
+.stats div{display:flex;justify-content:space-between;padding:6px 2px;border-bottom:1px solid var(--line)}
+.stats div span:last-child{font-weight:700}
+.danger{margin-top:14px;width:100%;border:2px solid #e3a5a5;background:none;color:#c0392b;border-radius:10px;padding:8px;font-weight:700}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#07293b;color:#fff;padding:10px 16px;border-radius:12px;font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+#toast.on{opacity:1}
+@media (max-width:640px){body{grid-template-columns:1fr;grid-template-rows:auto 1fr;overflow:auto}.play{padding:10px}#cat{width:min(46vw,200px)}.shop{border-left:0;border-top:2px solid var(--line);min-height:50vh}}
+</style>
+</head>
+<body>
+<main class="play">
+  <div class="count"><b id="treats">0</b><span id="rate">0 treats per second</span></div>
+  <button id="cat" type="button" aria-label="Pet the cat">
+    <svg viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="96" fill="#00aaff"/>
+      <path d="M48 92L58 40L88 70Z M152 92L142 40L112 70Z" fill="#ffd36b" stroke="#07293b" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M60 78L63 56L76 70Z M140 78L137 56L124 70Z" fill="#ff9fb2"/>
+      <ellipse cx="100" cy="112" rx="62" ry="54" fill="#ffd36b" stroke="#07293b" stroke-width="5"/>
+      <path d="M70 80Q78 74 84 80 M116 80Q122 74 130 80" stroke="#e8a93f" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <g id="eyes"><ellipse cx="78" cy="104" rx="8" ry="11" fill="#07293b"/><ellipse cx="122" cy="104" rx="8" ry="11" fill="#07293b"/><circle cx="81" cy="100" r="3" fill="#fff"/><circle cx="125" cy="100" r="3" fill="#fff"/></g>
+      <path d="M94 121L106 121L100 128Z" fill="#ff7f96" stroke="#07293b" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M100 128Q100 138 90 138 M100 128Q100 138 110 138" stroke="#07293b" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M38 116L70 120 M38 130L70 126 M162 116L130 120 M162 130L130 126" stroke="#07293b" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div id="frenzy" aria-live="polite"></div>
+  <button id="fish" type="button" hidden aria-label="Golden fish! Click it">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 32C18 16 40 14 52 32C40 50 18 48 8 32Z" fill="#ffd400" stroke="#9a6b00" stroke-width="3"/><path d="M52 32L62 22L62 42Z" fill="#ffd400" stroke="#9a6b00" stroke-width="3" stroke-linejoin="round"/><circle cx="22" cy="29" r="3.5" fill="#07293b"/></svg>
+  </button>
+</main>
+<aside class="shop">
+  <div class="tabs" role="tablist">
+    <button type="button" data-tab="helpers" aria-pressed="true">Helpers</button>
+    <button type="button" data-tab="upgrades" aria-pressed="false">Upgrades</button>
+    <button type="button" data-tab="stats" aria-pressed="false">Stats</button>
+  </div>
+  <div class="amt" id="amt">Buy
+    <button type="button" data-n="1" aria-pressed="true">1</button>
+    <button type="button" data-n="10" aria-pressed="false">10</button>
+    <button type="button" data-n="max" aria-pressed="false">Max</button>
+  </div>
+  <div class="list" id="list"></div>
+</aside>
+<div id="toast" role="status"></div>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const SAVE = "idleos.clicker";
+
+// Helpers earn treats on their own. Cost goes up 15% with each one you own.
+const HELPERS = [
+  { id: "kitten", name: "Kitten", icon: "🐱", base: 15, rate: 0.1, tip: "Bats at the button now and then." },
+  { id: "yarn", name: "Yarn Ball", icon: "🧶", base: 100, rate: 1, tip: "Keeps everyone busy and happy." },
+  { id: "tower", name: "Cat Tower", icon: "🗼", base: 1100, rate: 8, tip: "More floors, more naps, more treats." },
+  { id: "laser", name: "Laser Pointer", icon: "🔴", base: 12000, rate: 47, tip: "Nobody can resist the red dot." },
+  { id: "market", name: "Fish Market", icon: "🐟", base: 130000, rate: 260, tip: "Fresh catch, every morning." },
+  { id: "cafe", name: "Cat Café", icon: "☕", base: 1.4e6, rate: 1400, tip: "Visitors pay in treats." },
+  { id: "factory", name: "Treat Factory", icon: "🏭", base: 2e7, rate: 7800, tip: "Crunchy ones, on a conveyor belt." },
+  { id: "space", name: "Space Cat", icon: "🚀", base: 3.3e8, rate: 44000, tip: "Treats from orbit." },
+];
+// Upgrades show up once you've reached what they need.
+const UPGRADES = [];
+[[1, 100, "Soft Paws", "Petting gives twice as much."], [2, 500, "Purr Power", "Petting gives twice as much."], [3, 10000, "Belly Rubs", "Petting gives twice as much."],
+ [4, 100000, "Chin Scratches", "Petting gives twice as much."], [5, 1e7, "Head Bonk", "Petting gives twice as much."]].forEach(([n, cost, name, tip]) =>
+  UPGRADES.push({ id: "click" + n, name, icon: "🐾", cost, tip, need: s => s.totalEarned >= cost / 4, apply: e => { e.click *= 2; } }));
+UPGRADES.push({ id: "clickpct", name: "Lucky Paw", icon: "🍀", cost: 50000, tip: "Petting also gives 1% of your treats per second.", need: s => s.totalEarned >= 15000, apply: e => { e.clickPct += 0.01; } });
+HELPERS.forEach(h => [[1, 10], [10, 25], [25, 50], [50, 100]].forEach(([own, at], i) => UPGRADES.push({
+  id: h.id + i, name: `${["Cozy", "Happy", "Fancy", "Legendary"][i]} ${h.name}s`, icon: h.icon, cost: h.base * at * 5 * (i + 1) ** 2, tip: `${h.name}s make twice as much. Needs ${at}.`,
+  need: s => (s.owned[h.id] || 0) >= at, apply: e => { e.mult[h.id] *= 2; } })));
+UPGRADES.push({ id: "fishy", name: "Fish Finder", icon: "🎣", cost: 77777, tip: "Golden fish show up twice as often.", need: s => s.fishCaught >= 3, apply: e => { e.fishRate *= 2; } });
+
+let s = load();
+let buyN = "1", tab = "helpers", frenzyUntil = 0, frenzyX = 1;
+
+function fresh() { return { treats: 0, totalEarned: 0, clicks: 0, owned: {}, bought: [], fishCaught: 0, started: Date.now(), saved: Date.now() }; }
+function load() {
+  try { const v = JSON.parse(localStorage.getItem(SAVE)); if (v && typeof v.treats === "number") return { ...fresh(), ...v }; } catch {}
+  return fresh();
+}
+function save() { s.saved = Date.now(); try { localStorage.setItem(SAVE, JSON.stringify(s)); } catch {} }
+
+function effects() {
+  const e = { click: 1, clickPct: 0, fishRate: 1, mult: Object.fromEntries(HELPERS.map(h => [h.id, 1])) };
+  for (const u of UPGRADES) if (s.bought.includes(u.id)) u.apply(e);
+  return e;
+}
+let fx = effects();
+const perSec = () => HELPERS.reduce((t, h) => t + (s.owned[h.id] || 0) * h.rate * fx.mult[h.id], 0) * (Date.now() < frenzyUntil ? frenzyX : 1);
+const perClick = () => (fx.click + perSec() * fx.clickPct) * (Date.now() < frenzyUntil && frenzyX === 1 ? 7 : 1);
+
+// 1234 -> 1,234 ; 1.5e6 -> 1.50 million
+const NAMES = ["", "", "million", "billion", "trillion", "quadrillion", "quintillion", "sextillion"];
+function fmt(n) {
+  if (n < 1000) return n < 10 && n % 1 ? n.toFixed(1) : String(Math.floor(n));
+  if (n < 1e6) return Math.floor(n).toLocaleString("en-US");
+  const k = Math.min(NAMES.length - 1, Math.floor(Math.log10(n) / 3));
+  return (n / 10 ** (k * 3)).toFixed(2) + " " + NAMES[k];
+}
+const costOf = (h, owned = s.owned[h.id] || 0, n = 1) => {
+  let t = 0; for (let i = 0; i < n; i++) t += Math.ceil(h.base * 1.15 ** (owned + i)); return t;
+};
+function howMany(h) {
+  if (buyN !== "max") return +buyN;
+  let n = 0, owned = s.owned[h.id] || 0, total = 0;
+  while (n < 1000) { const c = Math.ceil(h.base * 1.15 ** (owned + n)); if (total + c > s.treats) break; total += c; n++; }
+  return Math.max(1, n);
+}
+function earn(n) { s.treats += n; s.totalEarned += n; }
+
+/* ---------- petting the cat ---------- */
+$("#cat").addEventListener("click", e => {
+  const n = perClick(); earn(n); s.clicks++;
+  const pop = document.createElement("div"); pop.className = "pop"; pop.textContent = "+" + fmt(n);
+  const box = $(".play").getBoundingClientRect();
+  const x = e.clientX || box.left + box.width / 2, y = e.clientY || box.top + box.height / 2;
+  pop.style.left = x - box.left - 14 + "px"; pop.style.top = y - box.top - 24 + "px";
+  $(".play").append(pop); setTimeout(() => pop.remove(), 900);
+  const eyes = $("#eyes"); eyes.style.transform = "scaleY(.15)"; eyes.style.transformOrigin = "100px 104px";
+  setTimeout(() => eyes.style.transform = "", 110);
+  draw();
+});
+
+/* ---------- golden fish ---------- */
+function scheduleFish() { setTimeout(showFish, (60 + Math.random() * 120) * 1000 / fx.fishRate); }
+function showFish() {
+  const f = $("#fish"), box = $(".play").getBoundingClientRect();
+  f.style.left = 20 + Math.random() * Math.max(10, box.width - 104) + "px";
+  f.style.top = 20 + Math.random() * Math.max(10, box.height - 104) + "px";
+  f.hidden = false;
+  const gone = setTimeout(() => { f.hidden = true; scheduleFish(); }, 12000);
+  f.onclick = () => {
+    clearTimeout(gone); f.hidden = true; s.fishCaught++;
+    const r = Math.random();
+    if (r < 0.45) { const n = Math.max(25, Math.min(s.treats * 0.15, perSec() * 900) + 13); earn(n); toast(`Golden fish! +${fmt(n)} treats`); }
+    else if (r < 0.8) { frenzyX = 7; frenzyUntil = Date.now() + 30000; toast("Frenzy! Helpers make 7× for 30 seconds"); }
+    else { frenzyX = 1; frenzyUntil = Date.now() + 15000; toast("Super paws! Petting gives 7× for 15 seconds"); }
+    scheduleFish(); draw();
+  };
+}
+
+/* ---------- the shop ---------- */
+function buyHelper(h) {
+  const n = howMany(h), c = costOf(h, undefined, n);
+  if (c > s.treats) return;
+  s.treats -= c; s.owned[h.id] = (s.owned[h.id] || 0) + n; draw(true);
+}
+function buyUpgrade(u) {
+  if (u.cost > s.treats || s.bought.includes(u.id)) return;
+  s.treats -= u.cost; s.bought.push(u.id); fx = effects(); toast(`${u.name}: ${u.tip}`); draw(true);
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+let listKey = "";
+function drawList(force) {
+  const list = $("#list");
+  $("#amt").hidden = tab !== "helpers";
+  if (tab === "stats") {
+    const key = "stats" + Math.floor(Date.now() / 1000);
+    if (!force && key === listKey) return; listKey = key;
+    const box = el("div", "stats");
+    const row = (a, b) => { const d = el("div"); d.append(el("span", "", a), el("span", "", b)); box.append(d); };
+    row("Treats now", fmt(Math.floor(s.treats))); row("Treats earned in total", fmt(Math.floor(s.totalEarned))); row("Per second", fmt(perSec()));
+    row("Per pet", fmt(perClick())); row("Times petted", fmt(s.clicks)); row("Helpers", fmt(Object.values(s.owned).reduce((a, b) => a + b, 0)));
+    row("Upgrades", `${s.bought.length} of ${UPGRADES.length}`); row("Golden fish caught", fmt(s.fishCaught));
+    row("Playing since", new Date(s.started).toLocaleDateString());
+    const reset = el("button", "danger", "Start over"); reset.type = "button";
+    reset.onclick = () => { if (confirm("Start over? You'll lose all your treats, helpers and upgrades.")) { s = fresh(); fx = effects(); save(); draw(true); } };
+    box.append(reset); list.replaceChildren(box); return;
+  }
+  const items = tab === "helpers"
+    ? HELPERS.filter((h, i) => i === 0 || (s.owned[HELPERS[i - 1].id] || 0) > 0 || s.totalEarned >= h.base / 2)
+    : UPGRADES.filter(u => !s.bought.includes(u.id) && u.need(s)).sort((a, b) => a.cost - b.cost);
+  const key = tab + buyN + items.map(x => x.id + (s.owned[x.id] || 0)).join();
+  if (force || key !== listKey) {
+    listKey = key;
+    list.replaceChildren(...(items.length ? items.map(x => {
+      const b = el("button", "item"); b.type = "button"; b.dataset.id = x.id;
+      const mid = el("div"); mid.append(el("b", "", x.name), el("small", "", tab === "helpers" ? `${x.tip} ${fmt(x.rate * fx.mult[x.id])}/s each` : x.tip), el("small", "cost"));
+      b.append(el("div", "ic", x.icon), mid, el("div", "own", tab === "helpers" ? String(s.owned[x.id] || 0) : ""));
+      b.onclick = () => tab === "helpers" ? buyHelper(x) : buyUpgrade(x);
+      return b;
+    }) : [el("p", "none", "Earn more treats to unlock upgrades.")]));
+  }
+  for (const b of list.querySelectorAll(".item")) {
+    const x = (tab === "helpers" ? HELPERS : UPGRADES).find(y => y.id === b.dataset.id);
+    const n = tab === "helpers" ? howMany(x) : 1, c = tab === "helpers" ? costOf(x, undefined, n) : x.cost;
+    b.disabled = c > s.treats;
+    b.querySelector(".cost").textContent = (n > 1 ? `${n} for ` : "") + fmt(c) + " treats";
+  }
+}
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
+  tab = b.dataset.tab; document.querySelectorAll("[data-tab]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(true);
+});
+document.querySelectorAll("[data-n]").forEach(b => b.onclick = () => {
+  buyN = b.dataset.n; document.querySelectorAll("[data-n]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(true);
+});
+
+/* ---------- screen ---------- */
+function draw(force) {
+  $("#treats").textContent = fmt(Math.floor(s.treats)) + (s.treats >= 1e6 ? "" : " treats");
+  $("#rate").textContent = `${fmt(perSec())} treats per second`;
+  const left = frenzyUntil - Date.now();
+  $("#frenzy").textContent = left > 0 ? (frenzyX === 1 ? `Super paws! ${Math.ceil(left / 1000)}s` : `Frenzy ×7! ${Math.ceil(left / 1000)}s`) : "";
+  document.title = `${fmt(s.treats)} treats · Idle Cat Clicker`;
+  drawList(force);
+}
+let toastTimer;
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.remove("on"), 3500); }
+
+// Treats keep coming while you're away (up to 8 hours, at half speed).
+{
+  const away = Math.min(8 * 3600, (Date.now() - (s.saved || Date.now())) / 1000);
+  const n = away > 60 ? perSec() * away * 0.5 : 0;
+  if (n >= 1) { earn(n); setTimeout(() => toast(`Welcome back! Your helpers made ${fmt(n)} treats while you were away.`), 400); }
+}
+let lastTick = performance.now();
+function tick(now) {
+  const dt = Math.min(1, (now - lastTick) / 1000); lastTick = now;
+  earn(perSec() * dt); draw();
+  requestAnimationFrame(tick);
+}
+// Background tabs don't animate, so catch up with a timer too
+setInterval(() => { if (document.hidden) { const now = performance.now(); earn(perSec() * Math.min(5, (now - lastTick) / 1000)); lastTick = now; } }, 1000);
+setInterval(save, 5000);
+addEventListener("pagehide", save);
+document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });
+addEventListener("keydown", e => { if ((e.key === " " || e.key === "Enter") && document.activeElement === document.body) { e.preventDefault(); $("#cat").click(); } });
+
+draw(true); requestAnimationFrame(tick); scheduleFish();
+</script>
+</body>
+</html>
