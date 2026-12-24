@@ -77,6 +77,20 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
 }
 .user-badge img{width:1.9em;height:1.9em;border-radius:50%;background:rgba(255,255,255,0.15);image-rendering:pixelated;object-fit:cover}
 .user-badge[hidden]{display:none}
+.logout-btn{
+  position:absolute;
+  top:calc(clamp(8px, 1.5cqw, 20px) + 3.4em);
+  right:clamp(8px, 1.5cqw, 20px);
+  padding:0.35em 0.9em;
+  border:2px solid #ff5a5f;
+  border-radius:999px;
+  background:rgba(16,20,40,0.85);
+  color:#ff8a8f;
+  font:700 clamp(0.7rem, 1.1cqw, 1rem) system-ui, sans-serif;
+  cursor:pointer;
+}
+.logout-btn[hidden]{display:none}
+.logout-btn:disabled{opacity:.6;cursor:wait}
 .user-badge span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 </head>
@@ -92,6 +106,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
     <img src="BQX%20assets/Game%20Assets/Birds/Chicken/Chicken%20Idle.png" alt="">
     <span id="userBadgeName"></span>
   </a>
+  <button class="logout-btn" id="logoutBtn" type="button" hidden>Log out</button>
 </main>
 
 <script>
@@ -139,6 +154,32 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
 
   let isGuest = false;
   try { isGuest = localStorage.getItem('birdQuestXGuest') === '1'; } catch (error) { /* storage blocked */ }
+
+  // Log out: sign out of Firebase and forget this device's account
+  const logoutBtn = document.getElementById('logoutBtn');
+  if (hasAccount() || isGuest) {
+    logoutBtn.textContent = hasAccount() ? 'Log out' : 'Stop playing as guest';
+    logoutBtn.hidden = false;
+  }
+  logoutBtn.addEventListener('click', async () => {
+    if (!confirm(hasAccount() ? 'Log out of your account?' : 'Stop playing as a guest?')) return;
+    logoutBtn.disabled = true;
+    try {
+      if (hasAccount()) {
+        const { auth, signOut } = await import('./accounts/firebase.js?v=5');
+        await signOut(auth);
+      }
+    } catch (error) {
+      console.error('Could not sign out:', error);
+      alert('Could not log out: ' + error.message);
+      logoutBtn.disabled = false;
+      return;
+    }
+    ['birdQuestXAccount', 'birdQuestXGuest', 'birdQuestXName', 'birdQuestXAvatar'].forEach(key => {
+      try { localStorage.removeItem(key); } catch (error) { /* storage blocked */ }
+    });
+    location.href = 'login.html';
+  });
 
   if (!hasAccount() && isGuest) {
     // Playing without an account: guests can only play other guests

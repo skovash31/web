@@ -13,9 +13,10 @@ import {
     runTransaction,
     serverTimestamp,
     set,
+    signOut,
     update,
     updateProfile
-} from "../accounts/firebase.js?v=4";
+} from "../accounts/firebase.js?v=5";
 
 /* =====================================================================
    Config
@@ -636,6 +637,7 @@ function setupProfile() {
     // --- Profile screen: opens when you press your name in the corner ---
     ui.userBadge.addEventListener('click', openProfileScreen);
     document.getElementById('close-profile-btn').addEventListener('click', closeProfileScreen);
+    document.getElementById('logout-btn').addEventListener('click', logOut);
     ui.saveProfileBtn.addEventListener('click', saveProfile);
 
     ui.usernameInput.addEventListener('input', () => { setUsernameStatus('', ''); updateProfileForm(); });
@@ -678,6 +680,32 @@ function setupProfile() {
     });
 }
 
+// Sign out and forget this device's account, then go back to the login page
+async function logOut() {
+    const btn = document.getElementById('logout-btn');
+    if (!confirm(signedInUser ? 'Log out of your account?' : 'Stop playing as a guest?')) return;
+    btn.disabled = true;
+    if (ffa.active) leaveFFA('', true);
+    closeNetwork();
+    try {
+        if (signedInUser) await signOut(auth);
+    } catch (error) {
+        console.error('Could not sign out:', error);
+        setUsernameStatus(`Could not log out: ${error.message}`, 'error');
+        btn.disabled = false;
+        return;
+    }
+    clearSavedAccount();
+    location.href = '../login.html';
+}
+
+// Everything this device remembers about who's playing (also cleared by ../index.html)
+function clearSavedAccount() {
+    ['birdQuestXAccount', 'birdQuestXGuest', NAME_KEY, AVATAR_KEY].forEach(key => {
+        try { localStorage.removeItem(key); } catch (e) { /* storage blocked */ }
+    });
+}
+
 function openProfileScreen() {
     const screen = currentScreen();
     if (screen === 'game' || screen === 'name') return;
@@ -687,6 +715,7 @@ function openProfileScreen() {
     ui.usernameInput.value = myName;
     ui.handleInput.value = myHandle;
     setUsernameStatus('', '');
+    document.getElementById('logout-btn').textContent = signedInUser ? 'Log Out' : 'Stop Playing as Guest';
     showScreen('name');
     updateProfileForm();
     ui.usernameInput.focus();
