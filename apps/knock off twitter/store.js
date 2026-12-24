@@ -1,6 +1,8 @@
-// The app's data layer. Everything lives in this browser's IndexedDB; there is no server.
-// api(method, path, body) looks like an HTTP API so a hosted backend could replace it later.
+// The app's data layer. api(method, path, body) looks like an HTTP API.
+// Shared mode keeps everything in the site's Supabase project (cloud.js); if that
+// isn't set up, everything lives in this browser's IndexedDB instead.
 import { samples } from './samples.js';
+import { Cloud } from './cloud.js';
 
 export const MAX_NOTE = 300, MAX_IMAGES = 4;
 export const COLORS = ['#0b6b57', '#b4442f', '#4b57b8', '#8a5a00', '#8b3a83', '#20697f', '#5b6b1f', '#a03560'];
@@ -251,6 +253,8 @@ function operations(s, images) {
     }],
     ['POST', /^\/notifications\/seen$/, () => {
       s.notices.forEach(n => { if (n.userId === s.me) n.seen = true; });
+      const u = s.me === null ? null : user(s.me);
+      if (u && 'seenAt' in u) u.seenAt = Date.now(); // shared mode remembers this on the server
       return {};
     }],
     ['GET', /^\/discover$/, () => {
@@ -316,10 +320,87 @@ const browserStorage = {
     });
   },
 };
-export const api = createApi(browserStorage);
+const localApi = createApi(browserStorage);
+
+// Shared mode notifications aren't stored: they're worked out from the notes,
+// likes, follows and friend requests that mention or concern you.
+function deriveNotices(s) {
+  const me = s.me;
+  if (me === null) return;
+  const seenAt = s.users.find(u => u.id === me)?.seenAt ?? 0;
+  const posts = new Map(s.posts.map(p => [p.id, p]));
+  const handles = new Map(s.users.map(u => [u.handle, u.id]));
+  let id = 0;
+  const add = (actorId, kind, postId, at) => { if (actorId !== me) s.notices.push({ id: ++id, userId: me, actorId, kind, postId, at, seen: at <= seenAt }); };
+  for (const p of s.posts) {
+    const told = new Set();
+    if (p.parentId !== null && posts.get(p.parentId)?.userId === me) { told.add(me); add(p.userId, 'reply', p.id, p.at); }
+    for (const [, h] of p.body.matchAll(/(?<!\w)@(\w{3,20})\b/g))
+      if (handles.get(h.toLowerCase()) === me && !told.has(me)) { told.add(me); add(p.userId, 'mention', p.id, p.at); }
+  }
+  for (const [table, kind] of [['likes', 'like'], ['echoes', 'echo']])
+    for (const x of s[table]) if (posts.get(x.postId)?.userId === me) add(x.userId, kind, x.postId, x.at);
+  for (const f of s.follows) if (f.to === me) add(f.from, 'follow', null, f.at);
+  for (const f of s.friends) {
+    if (f.to === me) add(f.from, 'friend_request', null, f.askedAt ?? f.at);
+    if (f.accepted && f.from === me) add(f.to, 'friend_accept', null, f.at);
+  }
+}
+
+// Shared mode: the same rules run on a copy of the server's data, then the
+// difference is sent to the server, which checks it again.
+export function createRemoteApi(cloud) {
+  let cache = null, cacheFor = null, loadedAt = 0, loading = null, queue = Promise.resolve();
+  const fresh = () => {
+    if (cache && cacheFor === cloud.uid && Date.now() - loadedAt < 8000) return Promise.resolve(cache);
+    const who = cloud.uid; // saves are private, so signing in or out needs a new copy
+    return loading ??= cloud.load().then(s => { cache = s; cacheFor = who; loadedAt = Date.now(); loading = null; return s; },
+      e => { loading = null; throw e; });
+  };
+  const ready = s => {
+    const next = structuredClone(s);
+    next.me = cloud.uid && next.users.some(u => u.id === cloud.uid) ? cloud.uid : null;
+    next.notices = [];
+    deriveNotices(next);
+    return next;
+  };
+  const run = async (method, path, body) => {
+    if (method === 'POST' && path === '/logout') { await cloud.signOut(); cache = null; return {}; }
+    if (method === 'POST' && path === '/login') fail(400, 'Sign in with your site account.');
+    const before = ready(await fresh());
+    if (method === 'GET') {
+      const out = operations(before, { put() {}, delete() {} }).handle(method, path, body);
+      return path === '/me' ? { ...out, profiles: [], shared: true } : out;
+    }
+    if (!cloud.uid) fail(401, 'Sign in first.');
+    if (method === 'POST' && path === '/signup' && before.me !== null) fail(409, 'You already have a profile.');
+    const after = structuredClone(before);
+    after.seq = Date.now() * 1000 + Math.floor(Math.random() * 900); // ids that won't clash with other people's
+    const uploads = new Map(), removed = [];
+    let result = operations(after, { put: (id, blob) => uploads.set(id, blob), delete: id => removed.push(id) }).handle(method, path, body);
+    if (method === 'POST' && path === '/signup') {
+      const made = after.users.find(u => !before.users.some(x => x.id === u.id));
+      made.id = cloud.uid; made.seenAt = 0; after.me = cloud.uid;
+      result = { user: { handle: made.handle, name: made.name, color: made.color, photo: null, bio: '', unread: 0 } };
+    }
+    await cloud.save(before, after, uploads, removed);
+    cache = { ...after, me: null, notices: [] }; loadedAt = Date.now() - 4000; // check the server again soon
+    return result;
+  };
+  // One change at a time, so each starts from the last one's result.
+  return (method, path, body) => method === 'GET' ? run(method, path, body) : (queue = queue.then(() => run(method, path, body), () => run(method, path, body)));
+}
+
+let chosen;
+export function api(method, path, body) {
+  chosen ??= Cloud.start().then(on => on ? createRemoteApi(Cloud) : localApi, () => localApi);
+  return chosen.then(f => f(method, path, body));
+}
+export const shared = () => (chosen ??= Cloud.start().then(on => on ? createRemoteApi(Cloud) : localApi, () => localApi)).then(f => f !== localApi);
 
 const urls = new Map();
 export function imageUrl(id) {
+  if (Cloud.on) return Cloud.imageUrl(id);
   if (!urls.has(id)) urls.set(id, open().then(db => new Promise((resolve, reject) => {
     const r = db.transaction('images').objectStore('images').get(id);
     r.onsuccess = () => r.result ? resolve(URL.createObjectURL(r.result)) : reject(new Error('Missing picture'));

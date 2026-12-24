@@ -1,8 +1,9 @@
-import { api, imageUrl, MAX_NOTE, MAX_IMAGES, COLORS } from './store.js';
+import { api, shared, imageUrl, MAX_NOTE, MAX_IMAGES, COLORS } from './store.js';
+import { Cloud } from './cloud.js';
 
 const $ = s => document.querySelector(s);
 const main = $('#main'), aside = $('#aside'), nav = $('#nav');
-let me = null, view = 0, feedTop = 0;
+let me = null, view = 0, feedTop = 0, isShared = false, wantProfile = false;
 
 // --- helpers ---
 // Builds elements with text nodes only, so user content is never parsed as HTML.
@@ -101,18 +102,63 @@ function formDialog({ title, note, fields, submit, action, footer }) {
 }
 const signedIn = user => { me = user; drawNav(); render(); };
 function authDialog() {
+  const suggest = isShared ? Cloud.name.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) : '';
   formDialog({
     title: 'Create your profile', submit: 'Create profile',
-    note: 'Your profile and notes are saved in this browser only. Other people can\'t see them.',
+    note: isShared ? 'Pick how people see you here. Your notes are public: anyone can read them.'
+      : 'Your profile and notes are saved in this browser only. Other people can\'t see them.',
     fields: [
-      h('label', {}, 'Name', h('input', { name: 'name', required: true, maxlength: 40, autocomplete: 'off' })),
-      h('label', {}, 'Handle', h('input', { name: 'handle', required: true, maxlength: 21, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }),
+      h('label', {}, 'Name', h('input', { name: 'name', required: true, maxlength: 40, autocomplete: 'off', value: isShared ? Cloud.name.slice(0, 40) : null })),
+      h('label', {}, 'Handle', h('input', { name: 'handle', required: true, maxlength: 21, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', value: suggest.length >= 3 ? suggest : null }),
         h('span', { class: 'soft' }, '3–20 letters, numbers or underscores')),
     ],
     action: async data => signedIn((await api('POST', '/signup', data)).user),
   });
 }
+// The site account: the same one as IDLE OS, Bird Quest X and Idle Tube.
+function accountDialog(tab = 'in') {
+  const up = tab === 'up';
+  const google = h('button', { type: 'button', class: 'btn quiet', onclick: async () => {
+    try { wantProfile = true; await Cloud.google(); d.close(); } catch (e) { wantProfile = false; const t = Cloud.why(e); if (t) toast(t); }
+  } }, 'Continue with Google');
+  const d = formDialog({
+    title: up ? 'Create an account' : 'Sign in', submit: up ? 'Create account' : 'Sign in',
+    note: 'One account for the whole site, including Bird Quest X and Idle Tube.',
+    fields: [
+      up && h('label', {}, 'Name', h('input', { name: 'name', required: true, maxlength: 16, autocomplete: 'nickname' })),
+      h('label', {}, 'Email', h('input', { name: 'email', type: 'email', required: true, autocomplete: 'email' })),
+      h('label', {}, 'Password', h('input', { name: 'pass', type: 'password', required: true, minlength: up ? 6 : null, autocomplete: up ? 'new-password' : 'current-password' })),
+      up && h('label', {}, 'Confirm password', h('input', { name: 'again', type: 'password', required: true, minlength: 6, autocomplete: 'new-password' })),
+    ],
+    action: async data => {
+      wantProfile = true;
+      try {
+        if (!up) return await Cloud.signIn(data.email, data.pass);
+        const name = data.name.replace(/\s+/g, ' ').trim();
+        if (!name) throw new Error('Pick a name.');
+        if (data.pass !== data.again) throw new Error("The passwords don't match.");
+        await Cloud.signUp(name, data.email, data.pass);
+      } catch (e) { wantProfile = false; throw new Error(e.message && !e.code ? e.message : Cloud.why(e) || 'Cancelled.'); }
+    },
+    footer: h('div', { class: 'stack account-more' },
+      h('p', { class: 'soft' }, up ? 'Already have an account? ' : 'New here? ',
+        h('button', { type: 'button', class: 'link', onclick: () => { d.close(); accountDialog(up ? 'in' : 'up'); } }, up ? 'Sign in' : 'Create an account')),
+      h('div', { class: 'row wrap' }, google, !up && h('button', { type: 'button', class: 'link', onclick: async () => {
+      const email = d.querySelector('[name=email]');
+      if (!email.value.trim() || !email.checkValidity()) { toast('Type your email first.'); email.focus(); return; }
+      try { await Cloud.reset(email.value); toast('If that email has an account, a reset link is on its way.'); } catch (e) { toast(Cloud.why(e)); }
+    } }, 'Forgot your password?'))),
+  });
+}
+// After signing in or out anywhere on the site.
+Cloud.onchange = async () => {
+  try { me = (await api('GET', '/me')).user; } catch { me = null; }
+  drawNav(); render();
+  if (Cloud.user && !me && wantProfile) authDialog();
+  wantProfile = false;
+};
 async function switchDialog() {
+  if (isShared) return Cloud.user ? authDialog() : accountDialog();
   const { profiles } = await api('GET', '/me');
   if (!profiles.length) return authDialog();
   const d = dialog(h('div', { class: 'stack' }, h('h1', {}, 'Choose a profile'),
@@ -340,8 +386,11 @@ async function homePage(q) {
   return ['Home',
     me ? composer({ placeholder: "What's on your mind?", label: 'Post note', onpost: () => render() })
       : h('section', { class: 'card empty' }, h('h1', {}, 'Nothing urgent? Say it anyway.'),
-        h('p', { class: 'soft' }, 'Idle Chatter is a small place for short notes and pictures. Everything you add stays in this browser.'),
-        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => authDialog() }, 'Create profile'),
+        h('p', { class: 'soft' }, isShared ? 'Idle Chatter is a small place for short notes and pictures. Sign in with your site account to post, like and follow.'
+          : 'Idle Chatter is a small place for short notes and pictures. Everything you add stays in this browser.'),
+        isShared ? h('div', { class: 'row' }, Cloud.user ? h('button', { class: 'btn', onclick: () => authDialog() }, 'Create profile')
+            : [h('button', { class: 'btn', onclick: () => accountDialog('up') }, 'Sign up'), h('button', { class: 'btn quiet', onclick: () => accountDialog('in') }, 'Sign in')])
+          : h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => authDialog() }, 'Create profile'),
           h('button', { class: 'btn quiet', onclick: switchDialog }, 'Choose profile'))),
     me && tabs([['Everyone', '/', tab === 'all'], ['Following', '/?tab=following', tab === 'following'], ['Friends', '/?tab=friends', tab === 'friends']]),
     h('div', { id: 'fresh', hidden: true }), ...list.nodes];
@@ -358,7 +407,7 @@ async function profilePage(handle, sub, q) {
   const followers = h('b', {}, String(u.followers));
   const head = h('section', { class: 'card profile' },
     h('div', { class: 'row' }, avatar(u, true), u.isMe
-      ? h('div', { class: 'row' }, h('button', { class: 'btn quiet', onclick: editProfile }, 'Edit profile'), h('button', { class: 'btn quiet', onclick: logout }, 'Switch profile'))
+      ? h('div', { class: 'row' }, h('button', { class: 'btn quiet', onclick: editProfile }, 'Edit profile'), h('button', { class: 'btn quiet', onclick: logout }, isShared ? 'Sign out' : 'Switch profile'))
       : h('div', { class: 'row wrap' }, friendButtons(u, () => render()), followButton(u, on => { followers.textContent = u.followers += on ? 1 : -1; }))),
     h('div', {}, h('h1', {}, u.name), h('div', { class: 'soft' }, `@${u.handle}`)),
     u.bio && h('p', { class: 'body' }, richText(u.bio)),
@@ -438,7 +487,9 @@ function drawNav() {
   document.body.classList.toggle('in', !!me);
   const here = place().pathname;
   const link = (href, label, inner) => h('a', { href, title: label, 'aria-label': label, 'aria-current': here === href && 'page' }, inner);
-  if (!me) return nav.replaceChildren(h('button', { class: 'btn', onclick: switchDialog }, 'Choose profile'));
+  if (!me) return nav.replaceChildren(...(!isShared ? [h('button', { class: 'btn', onclick: switchDialog }, 'Choose profile')]
+    : Cloud.user ? [h('button', { class: 'btn quiet', onclick: logout }, 'Sign out'), h('button', { class: 'btn', onclick: authDialog }, 'Create profile')]
+    : [h('button', { class: 'btn quiet', onclick: () => accountDialog('in') }, 'Sign in'), h('button', { class: 'btn', onclick: () => accountDialog('up') }, 'Sign up')]));
   nav.replaceChildren(link('/', 'Home', icon('home')),
     link('/notifications', me.unread ? `Notifications, ${me.unread} new` : 'Notifications',
       [icon('bell'), me.unread ? h('span', { class: 'dot' }, me.unread > 99 ? '99+' : String(me.unread)) : null]),
@@ -471,7 +522,7 @@ async function render({ keepScroll = true, reply = false } = {}) {
     else if ((m = /^\/@(\w+)(?:\/(followers|following|friends))?$/.exec(path))) page = await profilePage(m[1], m[2], q);
     else if (['/saved', '/notifications', '/friends'].includes(path)) page = me
       ? await { '/saved': savedPage, '/notifications': noticesPage, '/friends': friendsPage }[path]()
-      : ['Choose a profile', empty('Choose a profile to see this', 'This page is just for you.', h('button', { class: 'btn', onclick: switchDialog }, 'Choose profile'))];
+      : ['Choose a profile', empty(isShared ? 'Sign in to see this' : 'Choose a profile to see this', 'This page is just for you.', h('button', { class: 'btn', onclick: switchDialog }, isShared ? (Cloud.user ? 'Create profile' : 'Sign in') : 'Choose profile'))];
     else page = ['Not found', empty('Nothing at this address', 'The link may be mistyped.', h('a', { class: 'btn', href: '/' }, 'Go home'))];
   } catch (e) {
     page = ['Problem', empty(e.status === 404 ? 'Not here' : "Couldn't load this", e.message,
@@ -517,6 +568,7 @@ setInterval(async () => {
   } catch { /* try again next time */ }
 }, 20_000);
 
+isShared = await shared();
 try { me = (await api('GET', '/me')).user; } catch { /* render reports it */ }
 drawNav();
 render();

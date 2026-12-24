@@ -3,18 +3,24 @@
 A small microblogging app: notes, pictures, GIFs, replies, follows and friends.
 It is a static site, so it runs on GitHub Pages with no server or build step.
 
-## Publish on GitHub Pages
+## Accounts and shared notes
 
-1. Create a repository on GitHub and push this folder to its `main` branch.
-2. In the repository, open **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`.
+Idle Chatter uses the site account, the same one as IDLE OS, Bird Quest X and Idle Tube.
+People can sign in, sign up, use Google or reset their password from the app. Signing in or
+out here does it for the whole site.
 
-## Where the data lives
+Notes, likes, echoes, follows, friends and pictures are shared through the site's Supabase
+project (the same one as Idle Tube). Anyone can read notes; only signed-in people with a
+profile can post, and people can only change or delete their own things. Saved notes are
+private. Notifications are worked out from the data, so there is nothing extra to store.
 
-Everything is saved in the visitor's own browser (IndexedDB). Visitors can't see each
-other's notes, and clearing site data erases them. Profiles have no passwords, because
-they only separate people sharing one browser. Sharing between people needs a hosted
-backend; every read and write goes through `api()` in `store.js`, so that is the place to connect one.
+Setup (once):
+1. Supabase > Authentication > Third-Party Auth must have Firebase with project ID `bird-quest-x`
+   (already done for Idle Tube).
+2. Supabase > SQL Editor: paste all of `supabase-setup.sql` and press Run. It is safe to run again.
+
+The project URL and publishable key are in `cloud.js`. Until the tables exist (or if Supabase
+can't be reached), the app falls back to saving everything in the visitor's own browser (IndexedDB).
 
 ## Run it locally
 
@@ -24,6 +30,8 @@ backend; every read and write goes through `api()` in `store.js`, so that is the
 | File | What it does |
 | --- | --- |
 | `app.js` | The interface |
-| `store.js` | Data and rules, saved to IndexedDB |
+| `store.js` | Data and rules; sends changes to Supabase, or saves to IndexedDB |
+| `cloud.js` | Site sign-in and the Supabase connection |
+| `supabase-setup.sql` | Tables, rules and picture storage for Supabase |
 | `samples.js` | Sample people and notes added on first visit |
 | `index.html`, `style.css`, `icon.svg` | Page, styling and logo |
