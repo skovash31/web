@@ -711,7 +711,7 @@ input[type="text"]:focus {
     .panel { padding: 24px 16px; }
     .panel-title { font-size: 0.9rem; }
     .hud { grid-template-columns: 1fr auto 1fr; font-size: 0.5rem; }
-    .hud #leave-btn { grid-column: 1 / -1; }
+    .hud .hud-buttons { grid-column: 1 / -1; justify-content: center; }
     .control-btn, .dpad-gap { width: 48px; height: 48px; font-size: 18px; }
 }
 
@@ -884,3 +884,9 @@ body.in-game .controls-hint { font-size: 0.72rem; }
     color: #fff;
 }
 body.in-game .admin-fab { padding: 8px 10px; }
+
+/* ===== Sound / shake buttons and match stats ===== */
+.hud-buttons { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.hud-buttons .btn-ghost[aria-pressed="false"] { opacity: 0.6; }
+.match-stats { margin: 4px 0 0; color: var(--muted); font-size: 0.55rem; line-height: 1.8; }
+.match-stats:empty { display: none; }

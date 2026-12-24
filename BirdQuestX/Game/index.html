@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=6">
+    <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
     <!-- Username shown in the corner of every menu -->
@@ -178,7 +178,11 @@
                 <span id="hud-p2-name" class="hud-name">P2</span>
                 <img id="hud-p2-avatar" class="hud-avatar" alt="">
             </div>
-            <button id="leave-btn" class="btn btn-small btn-danger">Leave</button>
+            <div class="hud-buttons">
+                <button id="sfx-btn" class="btn btn-small btn-ghost" type="button" aria-pressed="true" title="Sound effects (N)">Sound: On</button>
+                <button id="shake-btn" class="btn btn-small btn-ghost" type="button" aria-pressed="true" title="Screen shake">Shake: On</button>
+                <button id="leave-btn" class="btn btn-small btn-danger">Leave</button>
+            </div>
         </header>
 
         <div class="canvas-wrap">
@@ -196,6 +200,7 @@
                 <div class="overlay-card">
                     <h2 id="match-result">You Win!</h2>
                     <p id="match-score" class="match-score"></p>
+                    <p id="match-stats" class="match-stats"></p>
                     <p id="rematch-status" class="rematch-status"></p>
                     <div class="overlay-actions">
                         <button id="rematch-btn" class="btn btn-primary">Rematch</button>
@@ -207,7 +212,7 @@
         </div>
 
         <p class="controls-hint">
-            <b>A/D</b> move · <b>W</b> jump · <b>S</b> drop down · <b>Click</b> or <b>J</b> attack · <b>Right-click</b> or <b>K</b> block · <b>L</b> music
+            <b>A/D</b> move · <b>W</b> jump · <b>S</b> drop down · <b>Click</b> or <b>J</b> attack · <b>Right-click</b> or <b>K</b> block · <b>L</b> music · <b>N</b> sound
         </p>
 
         <!-- Touch controls (phones/tablets only) -->
@@ -320,6 +325,6 @@
     <audio id="main-music" src="../BQX assets/music/Pixel Feathers.mp3" loop></audio>
 
     <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
-    <script type="module" src="game.js?v=7"></script>
+    <script type="module" src="game.js?v=8"></script>
 </body>
 </html>

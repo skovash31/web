@@ -17,6 +17,7 @@ import {
     update,
     updateProfile
 } from "../accounts/firebase.js?v=5";
+import * as juice from './juice.js?v=1';
 
 /* =====================================================================
    Config
@@ -31,7 +32,7 @@ const MOVE_SPEED = 5;
 const GRAVITY = 0.6;
 const JUMP_FORCE = 13;
 const MAX_FALL_SPEED = 15;
-const GROUND_TOP_CROP = 75; // ground.png is 100x100 and the grass starts ~75px down (top is transparent)
+const GROUND_TOP_CROP = 79; // ground.png is 100x100 and the grass starts 79px down (top is transparent)
 
 // Level: everything here is drawn with ground.png and can be stood on.
 // The floor spans the whole width; floating ones can be jumped up through
@@ -294,7 +295,7 @@ function init() {
         'friends-status', 'friend-requests', 'friend-list',
         'connection-status', 'your-room-code', 'room-code', 'room-display',
         'hud-p1-name', 'hud-p2-name', 'hud-p1-pips', 'hud-p2-pips', 'hud-round',
-        'match-over', 'match-result', 'match-score', 'rematch-status',
+        'match-over', 'match-result', 'match-score', 'match-stats', 'rematch-status', 'sfx-btn', 'shake-btn',
         'rematch-btn', 'new-opponent-btn', 'menu-btn', 'main-music', 'mode-note',
         'random-match-btn', 'create-room-btn', 'join-code-btn',
         'admin-panel', 'admin-stats', 'admin-find-form', 'admin-find-input', 'admin-status',
@@ -312,6 +313,9 @@ function init() {
     groundImage = loadImage('Game Assets/ground.png');
     eggImage = loadImage('Game Assets/Egg.png');
     nestImage = loadImage('Game Assets/Nest.png');
+    juice.setupJuice({ W: CANVAS_WIDTH, H: CANVAS_HEIGHT, SIZE: PLAYER_SIZE, platforms: PLATFORMS, floorY: FLOOR_Y,
+        eggSize: EGG_SIZE, eggRange: EGG_RANGE, eggSpeed: EGG_SPEED, loadImage });
+    setupJuiceButtons();
 
     // Matchmaking waits until we know whether this player has an account
     [ui.randomMatchBtn, ui.createRoomBtn, ui.joinCodeBtn].forEach(b => { b.disabled = true; });
@@ -1915,6 +1919,7 @@ function startMatch() {
     match.opponentLeft = false;
     match.endReason = null;
     ui.matchOver.hidden = true;
+    juice.resetStats();
 
     matchNo++;
     simTick = 0;
@@ -1968,6 +1973,7 @@ function startRound(round) {
     guard.koSeenAt = null;
     eggs = [];
     nests = [SPAWN.p1, SPAWN.p2];
+    juice.clearJuice();
     updateHud();
 }
 
@@ -2023,6 +2029,11 @@ function showMatchOver() {
     ui.matchResult.textContent = title;
     ui.matchResult.classList.toggle('lose', !match.endReason && finished && myScore < theirScore);
     ui.matchScore.textContent = `${myName} ${myScore} - ${theirScore} ${opponentName}`;
+    const st = juice.stats;
+    ui.matchStats.textContent = st.thrown
+        ? `Eggs thrown ${st.thrown} · Hits ${st.hits} (${Math.round(Math.min(1, st.hits / st.thrown) * 100)}%) · Damage dealt ${st.damage} · Damage taken ${st.taken}`
+        : '';
+    if (finished && !match.endReason) myScore > theirScore ? juice.sfx.win() : juice.sfx.lose();
     updateRematchUi();
     ui.matchOver.hidden = false;
 }
@@ -2108,6 +2119,20 @@ function updateHud() {
     renderPips(ui.hudP2Pips, match.score.p2);
 }
 
+// Sound and screen shake buttons in the game's top bar
+function setupJuiceButtons() {
+    ui.sfxBtn.addEventListener('click', () => { juice.toggleSound(); refreshJuiceButtons(); ui.sfxBtn.blur(); });
+    ui.shakeBtn.addEventListener('click', () => { juice.toggleShake(); refreshJuiceButtons(); ui.shakeBtn.blur(); });
+    refreshJuiceButtons();
+}
+
+function refreshJuiceButtons() {
+    ui.sfxBtn.textContent = juice.settings.sound ? 'Sound: On' : 'Sound: Off';
+    ui.sfxBtn.setAttribute('aria-pressed', juice.settings.sound);
+    ui.shakeBtn.textContent = juice.settings.shake ? 'Shake: On' : 'Shake: Off';
+    ui.shakeBtn.setAttribute('aria-pressed', juice.settings.shake);
+}
+
 function renderPips(el, wins) {
     el.innerHTML = '';
     for (let i = 0; i < ROUNDS_TO_WIN; i++) {
@@ -2133,6 +2158,11 @@ function setupControls() {
         if (key === 'l' && !e.repeat) {
             if (ui.mainMusic.paused) ui.mainMusic.play().catch(() => {});
             else ui.mainMusic.pause();
+            return;
+        }
+        if (key === 'n' && !e.repeat) {
+            juice.toggleSound();
+            refreshJuiceButtons();
             return;
         }
 
@@ -3405,6 +3435,7 @@ function ffaStartRound() {
     ffa.winnerId = null;
     ffa.players.forEach((p, i) => ffaSpawn(p, i, ffa.players.length));
     eggs = [];
+    juice.clearJuice();
     nests = ffa.players.map(p => p.x);
     applyMyFx();
     match.round += 1;
@@ -4061,7 +4092,11 @@ function publicFfaTick() {
 }
 
 function drawFFA(now) {
+    const birds = ffa.players.map(p => ({ bird: p, isMe: p.id === ffa.myId, alive: p.alive }));
+    juice.observe(birds, eggs, match.phase === 'fight');
+    juice.beginFrame(ctx);
     drawSky(now, ffa.party);
+    juice.drawShadows(ctx, birds);
     drawNests(false);
     ffa.players.filter(p => p.alive).forEach(p => {
         drawBird(p, p.name, p.id === ffa.myId, tagsOf(p.uid));
@@ -4072,7 +4107,11 @@ function drawFFA(now) {
         }
     });
     drawNests(true);
+    juice.drawEggTrails(ctx, eggs);
     drawEggs();
+    juice.drawParticles(ctx);
+    const mine = ffaPlayer(ffa.myId);
+    juice.endFrame(ctx, match.phase === 'fight' && mine && mine.alive ? mine.health / MAX_HEALTH : null);
 
     if (simTick % 15 === 0) {
         ui.roomDisplay.textContent = `${ffa.public ? `Public FFA ${ffa.slot}` : `FFA ${ffa.code}`} · ${ffa.players.filter(p => p.alive).length} left`;
@@ -4087,7 +4126,12 @@ function drawFFA(now) {
         const winner = ffaPlayer(ffa.winnerId);
         big = winner ? `${winner.name} wins!` : 'Nobody wins!';
         small = 'Last bird standing';
+        if (ffa.winSoundFor !== match.phaseTime) {
+            ffa.winSoundFor = match.phaseTime;
+            winner && winner.id === ffa.myId ? juice.sfx.win() : juice.sfx.lose();
+        }
     }
+    const pop = juice.bannerScale(big);
     if (!big) return;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
     ctx.fillRect(0, CANVAS_HEIGHT / 2 - 70, CANVAS_WIDTH, small ? 130 : 100);
@@ -4096,7 +4140,7 @@ function drawFFA(now) {
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#1a1a2e';
     ctx.fillStyle = '#ffd23f';
-    ctx.font = 'bold 48px Arial';
+    ctx.font = `bold ${Math.round(48 * pop)}px Arial`;
     ctx.strokeText(big, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
     ctx.fillText(big, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
     if (small) {
@@ -4125,7 +4169,7 @@ function drawSky(now, party) {
     }
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
-    drawClouds();
+    juice.drawScenery(ctx, now, party);
     if (party) {
         for (let i = 0; i < 40; i++) {
             const x = (i * 97 + Math.sin(now / 900 + i) * 30 + CANVAS_WIDTH) % CANVAS_WIDTH;
@@ -4138,12 +4182,19 @@ function drawSky(now, party) {
 }
 
 function draw(now) {
+    const birds = [{ bird: me(), isMe: true }, { bird: them(), isMe: false }];
+    juice.observe(birds, eggs, match.phase === 'fight');
+    juice.beginFrame(ctx);
     drawSky(now, roomPartyOn());
+    juice.drawShadows(ctx, birds);
     drawNests(false);
     drawBird(player1, nameOf('p1'), isHost, tagsOf(uidOf('p1')));
     drawBird(player2, nameOf('p2'), !isHost, tagsOf(uidOf('p2')));
     drawNests(true);
+    juice.drawEggTrails(ctx, eggs);
     drawEggs();
+    juice.drawParticles(ctx);
+    juice.endFrame(ctx, match.phase === 'fight' ? me().health / MAX_HEALTH : null);
     drawBanner(now);
 }
 
@@ -4192,20 +4243,6 @@ function drawEggs() {
     }
 }
 
-function drawClouds() {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-    const time = Date.now() * 0.0001;
-    for (let i = 0; i < 5; i++) {
-        const x = ((time * 20 + i * 200) % (CANVAS_WIDTH + 100)) - 50;
-        const y = 50 + i * 70;
-        ctx.beginPath();
-        ctx.arc(x, y, 30, 0, Math.PI * 2);
-        ctx.arc(x + 25, y, 35, 0, Math.PI * 2);
-        ctx.arc(x + 50, y, 30, 0, Math.PI * 2);
-        ctx.fill();
-    }
-}
-
 function drawGround() {
     const img = groundImage;
     const ready = img && img.complete && img.naturalWidth;
@@ -4228,6 +4265,7 @@ function drawGround() {
             ctx.fillRect(p.x, p.y, p.w, 4);
         }
     }
+    juice.drawGroundDetail(ctx);
 }
 
 function drawBird(player, name, isMe, tags = []) {
@@ -4250,6 +4288,12 @@ function drawBird(player, name, isMe, tags = []) {
     } else {
         ctx.translate(x, y);
     }
+    // Squash, stretch, bob and tilt around the bird's feet
+    const pose = juice.birdPose(player);
+    ctx.translate(PLAYER_SIZE / 2, PLAYER_SIZE);
+    ctx.rotate(pose.tilt);
+    ctx.scale(pose.sx, pose.sy);
+    ctx.translate(-PLAYER_SIZE / 2, -PLAYER_SIZE - pose.lift);
     // The art faces left (-x), so mirror it to face forward
     ctx.save();
     ctx.translate(PLAYER_SIZE, 0);
@@ -4257,6 +4301,12 @@ function drawBird(player, name, isMe, tags = []) {
     if (sprite && sprite.complete && sprite.naturalWidth) {
         ctx.imageSmoothingEnabled = !bird.pixelArt;
         ctx.drawImage(sprite, 0, 0, PLAYER_SIZE, PLAYER_SIZE);
+        const white = pose.flash > 0.02 && juice.whiteOf(sprite);
+        if (white) {
+            ctx.globalAlpha = Math.min(1, pose.flash * 1.2);
+            ctx.drawImage(white, 0, 0, PLAYER_SIZE, PLAYER_SIZE);
+            ctx.globalAlpha = 1;
+        }
     }
     ctx.restore();
     if (!(sprite && sprite.complete && sprite.naturalWidth)) {
@@ -4295,12 +4345,7 @@ function drawBird(player, name, isMe, tags = []) {
     }
 
     // Health bar
-    const barY = y - 10;
-    const pct = Math.max(0, health) / MAX_HEALTH;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.fillRect(x, barY, PLAYER_SIZE, 6);
-    ctx.fillStyle = pct > 0.5 ? '#4CAF50' : pct > 0.2 ? '#FFC107' : '#F44336';
-    ctx.fillRect(x, barY, PLAYER_SIZE * pct, 6);
+    juice.drawHealthBar(ctx, player, x, y - 10, MAX_HEALTH);
 }
 
 function drawBanner(now) {
@@ -4319,6 +4364,7 @@ function drawBanner(now) {
         small = `${nameOf(match.roundWinner)} wins the round`;
         if (match.phase === 'matchOver') small = `${nameOf(match.roundWinner)} wins the match`;
     }
+    const pop = juice.bannerScale(big);
     if (!big) return;
 
     ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
@@ -4329,7 +4375,7 @@ function drawBanner(now) {
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#1a1a2e';
     ctx.fillStyle = big === 'K.O.!' ? '#ff5a5f' : '#ffd23f';
-    ctx.font = 'bold 56px Arial';
+    ctx.font = `bold ${Math.round(56 * pop)}px Arial`;
     ctx.strokeText(big, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
     ctx.fillText(big, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20);
 

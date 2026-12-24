@@ -1,6 +1,10 @@
 # BirdQuestX
 Bird Quest X A GAME WHERE BIRDS FIGHT TO THE DEATH inspired by super smash bros
 
+## Effects and sound (Game/juice.js)
+
+Egg splats, feather bursts, damage numbers, screen shake, squash and stretch, shadows, the hills/trees/clouds scenery, and sound effects made with Web Audio (no sound files). It only watches the game and draws, so online matches and the anti-cheat aren't affected. Players can turn sound (N key) and screen shake off from the game's top bar; both are remembered. The result screen shows match stats (eggs thrown, hits, damage).
+
 ## Accounts
 
 Bird Quest X uses the site account (the Account window on the IDLE OS desktop at the site's index.html). Signing in or out there signs you in or out of Bird Quest X too. `login.html` and `signup.html` just send people to it. Guests can still play other guests from the title menu ("or play as a guest").
