@@ -1,4 +1,3 @@
 User-agent: *
 Allow: /
-Disallow: /extra/Secret/
 Sitemap: https://thatoneidlecat.shop/sitemap.xml
