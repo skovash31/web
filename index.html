@@ -2,36 +2,400 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ThatOneIdleCat's Website</title>
-<meta name="description" content="My website.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#03aefe">
+<title>IDLE OS</title>
+<meta name="description" content="ThatOneIdleCat's website: free browser games like Bird Quest X and Cat Inc, in a tiny desktop.">
 <link rel="icon" type="image/png" href="/favicon.png">
-<link rel="stylesheet" href="style.css">
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9441080630381188" crossorigin="anonymous"></script>
+<style>
+:root{
+  /* colors from your ID logo */
+  --blue:#03aefe; --yellow:#fffc00; --white:#ffffff;
+  /* helpers: dark ink for readable text, pale blue for hovers and lines */
+  --ink:#07293b; --mute:#355b70; --line:#d5effd;
+  --bar:46px; --top:38px; --icon:60px;
+  --font:"Segoe UI Variable Display","SF Pro Rounded",ui-rounded,"Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{overflow:hidden;background:var(--blue);color:var(--ink);font:15px/1.45 var(--font);-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+::selection{background:var(--yellow)}
+
+/* ---------- desktop ---------- */
+#os{position:fixed;inset:0;overflow:hidden;user-select:none;-webkit-user-select:none}
+#wall{position:absolute;inset:0;background:var(--blue)}
+#stars{position:absolute;left:0;top:0;width:100%;height:100%}
+#top{position:absolute;top:0;right:0;height:var(--top);padding:0 16px;display:flex;align-items:center;gap:18px;font-size:14px;font-weight:600;color:var(--ink)}
+#top b{font-weight:700;letter-spacing:.04em}
+#clock{font-variant-numeric:tabular-nums}
+#batt{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums}
+#cell{width:24px;height:12px;border:1.5px solid var(--ink);border-radius:4px;padding:1.5px;position:relative}
+#cell::after{content:"";position:absolute;right:-4px;top:2.5px;width:2px;height:4px;border-radius:0 2px 2px 0;background:var(--ink)}
+#cell i{display:block;height:100%;border-radius:1.5px;background:var(--yellow)}
+
+#icons{position:absolute;left:12px;top:14px;bottom:calc(var(--bar) + 14px);display:flex;flex-flow:column wrap;align-content:flex-start;gap:6px}
+.ico{width:calc(var(--icon) + 34px);padding:9px 4px 8px;border-radius:14px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13.5px;font-weight:600;line-height:1.2;transition:background .15s}
+.ico:hover{background:#ffffff55}
+.ico .tile{transition:transform .18s cubic-bezier(.2,1.6,.5,1)}
+.ico:hover .tile{transform:translateY(-2px)}
+.ico:active .tile{transform:scale(.94)}
+.tile{display:block;width:var(--icon);height:var(--icon);flex:none}
+.tile svg{width:100%;height:100%;display:block}
+
+/* ---------- windows ---------- */
+.win{position:absolute;display:flex;flex-direction:column;background:var(--white);border:2px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 18px 50px #07293b55;outline:0;animation:open .18s ease-out}
+.win.active{border-color:var(--yellow)}
+@keyframes open{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.win header{flex:none;height:42px;display:flex;align-items:center;gap:10px;padding:0 6px 0 12px;background:var(--line);color:var(--mute);touch-action:none;cursor:grab}
+.win.active header{background:var(--yellow);color:var(--ink)}
+.win header:active{cursor:grabbing}
+.win header .tile{width:22px;height:22px}
+.win h2{flex:1;min-width:0;margin:0;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.win header button{width:34px;height:30px;border-radius:8px;display:grid;place-items:center;color:inherit}
+.win header button:hover{background:#ffffffa0}
+.win header svg.g{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.body{flex:1;min-height:0;overflow:auto;position:relative;scrollbar-color:var(--blue) transparent}
+.body iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.grip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none}
+.win.max{border-radius:0;border-width:0 0 1px}
+.win.max .grip{display:none}
+
+/* ---------- taskbar ---------- */
+#task{position:absolute;left:0;right:0;bottom:0;height:var(--bar);padding:0 8px;display:flex;align-items:center;gap:6px;background:var(--yellow);z-index:9000}
+#task>button,#run button{height:32px;padding:0 13px;border-radius:9px;color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap;flex:none}
+#task>button:hover,#run button:hover{background:#ffffff90}
+#q{width:200px;height:32px;border-radius:9px;border:2px solid transparent;background:var(--white);padding:0 12px;font-size:14px;user-select:text;-webkit-user-select:text}
+#q::placeholder{color:var(--mute)}
+#q:focus{outline:0;border-color:var(--blue)}
+#run{flex:1;min-width:0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+#run button{display:flex;align-items:center;gap:8px;padding:0 11px 0 7px;position:relative}
+#run .tile{width:20px;height:20px}
+#run button.on{background:var(--white)}
+#run button.min{opacity:.6}
+#found{position:absolute;left:8px;bottom:calc(var(--bar) + 8px);width:min(340px,calc(100% - 16px));padding:6px;background:var(--white);border:2px solid var(--yellow);border-radius:14px;box-shadow:0 18px 50px #07293b55;z-index:9001}
+#found button{width:100%;display:flex;align-items:center;gap:12px;padding:8px;border-radius:9px;text-align:left}
+#found button.sel{background:var(--line)}
+#found .tile{width:34px;height:34px}
+#found small{display:block;color:var(--mute);font-size:13px}
+#found span:last-child{min-width:0;overflow-wrap:anywhere}
+
+/* ---------- settings + about ---------- */
+.pad{padding:4px 20px 6px}
+.pad .row:last-child{border:0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-bottom:1px solid var(--line)}
+.row small{display:block;color:var(--mute);font-size:13px}
+.sw{width:46px;height:27px;border-radius:14px;background:var(--white);border:1px solid var(--mute);position:relative;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;left:4px;top:4px;width:17px;height:17px;border-radius:50%;background:var(--mute);transition:.15s}
+.sw[aria-checked=true]{background:var(--blue)}
+.sw[aria-checked=true]::after{left:23px;background:var(--white)}
+.seg{display:flex;background:var(--white);border:1px solid var(--line);border-radius:10px;padding:3px;flex:none}
+.seg button{padding:4px 11px;border-radius:7px;color:var(--mute);font-size:14px}
+.seg button[aria-pressed=true]{background:var(--yellow);color:var(--ink)}
+.btn{padding:8px 15px;border-radius:9px;background:var(--yellow);font-size:14px;font-weight:600;flex:none}
+.btn:hover{background:var(--line)}
+.about{padding:26px 24px;text-align:center}
+.about h3{margin:0;font-size:27px;letter-spacing:.03em}
+.about p{margin:6px auto 0;max-width:34ch;color:var(--mute)}
+.about dl{margin:20px 0 0;text-align:left;display:grid;grid-template-columns:auto 1fr;gap:8px 20px;border-top:1px solid var(--line);padding-top:16px}
+.about dt{color:var(--mute)}.about dd{margin:0;text-align:right}
+.about a{color:var(--ink);font-weight:600}
+.links{margin-top:18px;display:flex;justify-content:center;gap:18px;font-size:14px}
+
+/* ---------- game not linked ---------- */
+.nolink{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:34px 24px 38px}
+.nolink .tile{width:84px;height:84px;margin-bottom:16px}
+.nolink h3{margin:0;font-size:25px}
+.nolink p{margin:6px 0 0;color:var(--mute)}
+
+@media (max-width:640px){
+  .win{left:0!important;top:0!important;width:100%!important;height:calc(100% - var(--bar))!important;border-radius:0;border-width:0}
+  .grip,.win header .mx{display:none}
+  #q{width:104px}
+  #run button span:last-child{display:none}
+  #run button{padding:0 7px}
+  #top{gap:12px;padding:0 12px}
+}
+.still *,.still *::before,.still *::after{animation:none!important;transition:none!important}
+</style>
 </head>
 <body>
-<header><div class="bar"><a class="logo" href="index.html">ThatOneIdleCat</a><nav><a href="index.html" class="here">Home</a><a href="main%20menu/games.html">Games</a><a href="main%20menu/extra.html">Extra</a><a href="main%20menu/about.html">About</a></nav></div></header>
-<main>
-<script type="application/ld+json">
-{"@context":"https://schema.org","@type":"WebSite","name":"ThatOneIdleCat's Website","alternateName":"ThatOneIdleCat is cool","url":"https://thatoneidlecat.shop/"}
-</script>
-<h1>Welcome to ThatOneIdleCat.shop</h1>
-<p class="lead">Hi, I'm ThatOneIdleCat. I post videos of my cat on YouTube and make games.</p>
-<div class="cards">
-  <div class="card"><h2>Games</h2><p>Free games that run in your browser, no download needed.</p><a class="btn" href="main%20menu/games.html">See games</a></div>
-  <div class="card"><h2>My extra stuff</h2><p>Extra projects</p><a class="btn" href="main%20menu/extra.html">See extras</a></div>
-  <div class="card"><h2>Youtube</h2><p>My YouTube channel</p><a class="btn" href="https://www.youtube.com/@ThatOneIdleCat" target="_blank" rel="noopener">YouTube</a></div>
+<div id="os">
+  <div id="wall">
+    <canvas id="stars" aria-hidden="true"></canvas>
+  </div>
+  <nav id="icons" aria-label="Apps"></nav>
+  <div id="top">
+    <span id="clock"></span>
+    <span id="batt" hidden><span id="cell"><i></i></span><span id="pct"></span></span>
+    <b>IDLE OS</b>
+  </div>
+  <main id="wins"></main>
+  <div id="found" hidden></div>
+  <div id="task">
+    <input id="q" type="text" placeholder="Search" aria-label="Search apps and the web" autocomplete="off" spellcheck="false">
+    <button data-open="about">About</button>
+    <div id="run"></div>
+    <button data-open="settings">Settings</button>
+  </div>
 </div>
-</main>
-<footer>
-<p>&copy; 2026 ThatOneIdleCat</p>
-<p><a href="main%20menu/privacy.html">Privacy Policy</a></p>
-</footer>
+
 <script>
-document.addEventListener("keydown", (e) => {
-  if (e.target.matches("input, textarea")) return;
-  if (e.key === "|") window.location.href = "extra/Secret/index.html";
+/* =====================================================================
+   YOUR GAMES
+   Put a link in `url` to open your real game inside its window,
+   e.g. birdquest: "main menu/birdquest.html"
+   Until then the window says the game needs to be linked.
+   ===================================================================== */
+const GAME_LINKS = { birdquest: "BirdQuestX/index.html", catinc: "https://extra.thatoneidlecat.shop/horror%20game/" };
+
+(() => {
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ---------- saving ---------- */
+let wiping = false;
+const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem("idleos." + k) || "{}")); } catch { return d; } };
+const save = (k, v) => { if (wiping) return; try { localStorage.setItem("idleos." + k, JSON.stringify(v)); } catch {} };
+const set = load("settings", { stars: true, h24: false, size: "m", motion: !matchMedia("(prefers-reduced-motion: reduce)").matches });
+
+/* ---------- art ---------- */
+const tile = inner => `<span class="tile"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="16" fill="#ffffff" stroke="#fffc00" stroke-width="4"/>${inner}</svg></span>`;
+const ICON = {
+  birdquest: tile('<path d="M12 37C12 24 22 17 33 17C43 17 49 24 49 32L57 35L49 39C46 47 38 50 30 50C20 50 12 46 12 37Z" fill="#03aefe"/><path d="M16 35C24 30 34 32 36 40C30 46 20 45 16 35Z" fill="#fffc00"/><circle cx="41" cy="28" r="3.6" fill="#07293b"/><circle cx="42.2" cy="26.8" r="1.2" fill="#ffffff"/>'),
+  catinc: tile('<circle cx="32" cy="32" r="18" fill="#03aefe"/><path d="M17 25C28 23 39 31 43 45M22 18C35 18 45 28 48 40M15 36C24 35 32 41 34 49" fill="none" stroke="#fffc00" stroke-width="2.5" stroke-linecap="round"/>'),
+  settings: tile('<g stroke="#07293b" stroke-width="4" stroke-linecap="round"><path d="M15 22H49M15 42H49"/></g><circle cx="25" cy="22" r="7" fill="#03aefe" stroke="#ffffff" stroke-width="3"/><circle cx="40" cy="42" r="7" fill="#03aefe" stroke="#ffffff" stroke-width="3"/>'),
+  about: tile('<circle cx="32" cy="19" r="4.500" fill="#03aefe"/><path d="M27 30H33V46M26 46H40" fill="none" stroke="#03aefe" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'),
+  web: tile('<g fill="none" stroke="#07293b" stroke-width="4" stroke-linecap="round"><circle cx="29" cy="29" r="12"/><path d="M38 38L48 48"/></g>')
+};
+
+/* ---------- apps ---------- */
+const APPS = {
+  birdquest: { name: "Bird Quest X", info: "Game", w: 720, h: 470, desk: true, mount: needsLink },
+  catinc:    { name: "Cat Inc", info: "Game", w: 680, h: 470, desk: true, mount: needsLink },
+  settings:  { name: "Settings", info: "Stars, clock and icons", w: 470, h: 440, mount: settingsApp },
+  about:     { name: "About", info: "What this is", w: 390, h: 330, mount: aboutApp }
+};
+
+/* ---------- window manager ---------- */
+const wins = new Map();
+let active = null, z = 10, spawn = 0;
+let ui = 1;
+/* scale the whole desktop to the screen; phones use their own layout at normal size */
+function fit() {
+  ui = innerWidth <= 640 ? 1 : clamp(Math.min(innerWidth / 1100, innerHeight / 640), .85, 2);
+  $("#os").style.zoom = ui;
+}
+fit();
+const area = () => ({ w: innerWidth / ui, h: innerHeight / ui - 46 });
+const glyph = d => `<svg class="g" viewBox="0 0 14 14" aria-hidden="true"><path d="${d}"/></svg>`;
+
+function openApp(id) {
+  const old = wins.get(id);
+  if (old) { focusWin(old); return; }
+  const app = APPS[id], a = area(), node = el("section", "win");
+  const w = Math.min(app.desk && !GAME_LINKS[id] ? 400 : app.w, a.w - 24), h = Math.min(app.h, a.h - 24), off = (spawn++ % 5) * 26;
+  node.tabIndex = -1;
+  node.setAttribute("role", "dialog");
+  node.setAttribute("aria-label", app.name);
+  node.innerHTML = `<header>${ICON[id]}<h2>${app.name}</h2>
+    <button class="mn" aria-label="Minimize">${glyph("M2 7H12")}</button>
+    <button class="mx" aria-label="Maximize">${glyph("M2.500 2.500H11.500V11.500H2.500Z")}</button>
+    <button class="cl" aria-label="Close">${glyph("M3 3L11 11M11 3L3 11")}</button></header><div class="body"></div><div class="grip"></div>`;
+  const win = { id, node, x: clamp((a.w - w) / 2 + off - 30, 0, a.w - w), y: clamp((a.h - h) / 2 + off - 30, 0, a.h - h), w, h, max: false, min: false, app: null };
+  wins.set(id, win);
+  place(win);
+  $("#wins").append(node);
+
+  const head = $("header", node);
+  drag(head, win, (s, dx, dy) => {
+    if (win.max) return;
+    const r = area();
+    win.x = clamp(s.x + dx, 80 - win.w, r.w - 80); win.y = clamp(s.y + dy, 0, r.h - 42); place(win);
+  });
+  drag($(".grip", node), win, (s, dx, dy) => {
+    const r = area();
+    win.w = clamp(s.w + dx, 320, r.w - win.x); win.h = clamp(s.h + dy, 260, r.h - win.y); place(win);
+  });
+  head.addEventListener("dblclick", e => { if (!e.target.closest("button")) toggleMax(win); });
+  $(".mn", node).onclick = () => minimize(win);
+  $(".mx", node).onclick = () => toggleMax(win);
+  $(".cl", node).onclick = () => closeWin(win);
+  node.addEventListener("pointerdown", () => { if (active !== win) focusWin(win, true); });
+  node.addEventListener("focusin", () => { if (active !== win) focusWin(win, true); });
+
+  const body = $(".body", node), link = GAME_LINKS[id];
+  if (link) { const f = el("iframe"); f.src = link; f.title = app.name; f.allow = "fullscreen; gamepad; autoplay"; body.append(f); }
+  else {
+    win.app = app.mount(body, win) || null;
+    node.style.height = "auto";                       // shrink the window to its content
+    win.h = Math.min(node.offsetHeight, a.h - 24);
+    win.y = clamp((a.h - win.h) / 2 + off - 30, 0, a.h - win.h);
+    place(win);
+  }
+  focusWin(win);
+}
+function drag(handle, win, move) {
+  handle.addEventListener("pointerdown", e => {
+    if (e.button || e.target.closest("button")) return;
+    const s = { x: win.x, y: win.y, w: win.w, h: win.h }, px = e.clientX, py = e.clientY;
+    handle.setPointerCapture(e.pointerId);
+    const mv = ev => move(s, (ev.clientX - px) / ui, (ev.clientY - py) / ui);
+    const up = () => { handle.removeEventListener("pointermove", mv); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up); };
+    handle.addEventListener("pointermove", mv); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
+  });
+}
+function place(win) {
+  const a = area(), s = win.node.style;
+  const [x, y, w, h] = win.max ? [0, 0, a.w, a.h] : [win.x, win.y, win.w, win.h];
+  s.left = x + "px"; s.top = y + "px"; s.width = w + "px"; s.height = h + "px";
+  win.node.classList.toggle("max", win.max);
+}
+function toggleMax(win) { win.max = !win.max; $(".mx", win.node).setAttribute("aria-label", win.max ? "Restore" : "Maximize"); place(win); }
+function setActive(win) {
+  if (active && active !== win) { active.node.classList.remove("active"); active.app?.pause?.(); }
+  active = win;
+  if (win) { win.node.classList.add("active"); win.node.style.zIndex = ++z; win.app?.resume?.(); }
+  document.title = win ? APPS[win.id].name + " · IDLE OS" : "IDLE OS";
+  drawRun();
+}
+function focusWin(win, keepFocus) {
+  win.min = false; win.node.hidden = false; setActive(win);
+  if (!keepFocus) (win.app?.focus || win.node).focus({ preventScroll: true });
+}
+function nextWin() {
+  const up = [...wins.values()].filter(w => !w.min).sort((a, b) => b.node.style.zIndex - a.node.style.zIndex)[0];
+  up ? focusWin(up) : setActive(null);
+}
+function minimize(win) { win.min = true; win.node.hidden = true; win.app?.pause?.(); if (active === win) nextWin(); else drawRun(); }
+function closeWin(win) { win.app?.destroy?.(); win.node.remove(); wins.delete(win.id); if (active === win) { active = null; nextWin(); } drawRun(); }
+function drawRun() {
+  $("#run").replaceChildren(...[...wins.values()].map(win => {
+    const b = el("button", (win === active ? "on" : "") + (win.min ? " min" : ""), ICON[win.id] + `<span>${APPS[win.id].name}</span>`);
+    b.setAttribute("aria-label", APPS[win.id].name + (win.min ? ", minimized" : ""));
+    b.onclick = () => win === active ? minimize(win) : focusWin(win);
+    return b;
+  }));
+}
+addEventListener("resize", () => {
+  fit();
+  const a = area();
+  wins.forEach(w => { w.w = Math.min(w.w, a.w); w.h = Math.min(w.h, a.h); w.x = clamp(w.x, 80 - w.w, a.w - 80); w.y = clamp(w.y, 0, Math.max(0, a.h - 42)); place(w); });
+  drawStars();
 });
+
+/* ---------- desktop icons + taskbar ---------- */
+for (const id in APPS) if (APPS[id].desk) {
+  const b = el("button", "ico", ICON[id] + `<span>${APPS[id].name}</span>`);
+  b.onclick = () => openApp(id);
+  $("#icons").append(b);
+}
+document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openApp(b.dataset.open));
+
+/* ---------- search ---------- */
+const q = $("#q"), found = $("#found");
+let hits = [], sel = 0;
+function search() {
+  const t = q.value.trim(), low = t.toLowerCase();
+  hits = Object.keys(APPS).filter(id => (APPS[id].name + " " + APPS[id].info).toLowerCase().includes(low))
+    .map(id => ({ icon: ICON[id], name: APPS[id].name, info: APPS[id].info, go: () => openApp(id) }));
+  if (t) hits.push({ icon: ICON.web, name: t, info: "Search the web", go: () => open("https://www.google.com/search?q=" + encodeURIComponent(t), "_blank", "noopener") });
+  sel = 0;
+  found.replaceChildren(...hits.map((h, i) => {
+    const b = el("button", "", h.icon + "<span></span>");
+    b.lastChild.append(h.name, el("small", "", h.info));
+    b.tabIndex = -1;
+    b.onpointerdown = e => e.preventDefault();
+    b.onpointermove = () => { if (sel !== i) { sel = i; mark(); } };
+    b.onclick = () => pick(i);
+    return b;
+  }));
+  found.hidden = false; mark();
+}
+const mark = () => [...found.children].forEach((b, i) => b.classList.toggle("sel", i === sel));
+const hush = () => { found.hidden = true; q.value = ""; };
+function pick(i) { const h = hits[i]; if (!h) return; hush(); q.blur(); h.go(); }
+q.addEventListener("focus", search); q.addEventListener("input", search); q.addEventListener("blur", hush);
+q.addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; mark(); }
+  else if (e.key === "Enter") pick(sel);
+  else if (e.key === "Escape") q.blur();
+});
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); q.focus(); }
+  else if (e.key === "|" && !e.target.matches("input, textarea")) location.href = "extra/Secret/index.html";
+});
+
+/* ---------- clock + battery ---------- */
+const tick = () => { $("#clock").textContent = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: !set.h24 }); };
+setInterval(tick, 1000);
+navigator.getBattery?.().then(b => {
+  const up = () => { const p = Math.round(b.level * 100); $("#batt").hidden = false; $("#pct").textContent = p + "%" + (b.charging ? " charging" : ""); $("#cell i").style.width = p + "%"; };
+  up(); b.addEventListener("levelchange", up); b.addEventListener("chargingchange", up);
+}).catch(() => {});
+
+/* ---------- wallpaper ---------- */
+const starAt = Array.from({ length: 140 }, () => [Math.random(), Math.random(), Math.random()]);
+function drawStars() {
+  const c = $("#stars"), d = Math.min(3, (devicePixelRatio || 1) * ui), w = c.clientWidth, h = c.clientHeight, g = c.getContext("2d");
+  c.width = w * d; c.height = h * d; g.scale(d, d);
+  if (set.stars) for (const [x, y, s] of starAt) { g.fillStyle = s > .8 ? "#fffc00" : "#ffffffa0"; g.beginPath(); g.arc(x * w, y * h * .94, .7 + s * .9, 0, 7); g.fill(); }
+}
+function apply() {
+  document.documentElement.style.setProperty("--icon", { s: "46px", m: "60px", l: "78px" }[set.size]);
+  $("#os").classList.toggle("still", !set.motion);
+  drawStars(); tick(); save("settings", set);
+}
+
+/* ---------- Settings ---------- */
+function settingsApp(body) {
+  const box = el("div", "pad"); body.append(box);
+  const row = (name, info, ctl) => { const r = el("div", "row", `<div>${name}<small>${info}</small></div>`); r.append(ctl); box.append(r); };
+  const sw = (key, name, info) => {
+    const b = el("button", "sw"); b.setAttribute("role", "switch"); b.setAttribute("aria-label", name); b.setAttribute("aria-checked", set[key]);
+    b.onclick = () => { set[key] = !set[key]; b.setAttribute("aria-checked", set[key]); apply(); };
+    row(name, info, b);
+  };
+  sw("stars", "Stars", "Show stars in the sky");
+  sw("h24", "24-hour clock", "13:00 instead of 1:00 PM");
+  sw("motion", "Animations", "Turn off for a calmer screen");
+  const seg = el("div", "seg");
+  [["s", "Small"], ["m", "Medium"], ["l", "Large"]].forEach(([v, n]) => {
+    const b = el("button", "", n); b.setAttribute("aria-pressed", set.size === v);
+    b.onclick = () => { set.size = v; [...seg.children].forEach(c => c.setAttribute("aria-pressed", c === b)); apply(); };
+    seg.append(b);
+  });
+  row("Icon size", "On the desktop", seg);
+  const wipe = el("button", "btn", "Reset");
+  wipe.onclick = () => {
+    if (!wipe.dataset.sure) { wipe.dataset.sure = 1; wipe.textContent = "Are you sure?"; setTimeout(() => { delete wipe.dataset.sure; wipe.textContent = "Reset"; }, 3000); return; }
+    wiping = true;
+    try { localStorage.removeItem("idleos.settings"); } catch {}
+    location.reload();
+  };
+  row("Reset settings", "Back to how it started", wipe);
+}
+
+/* ---------- About ---------- */
+function aboutApp(body) {
+  body.append(el("div", "about", `<h3>IDLE OS</h3><p>A tiny desktop that lives in your browser.</p>
+    <dl><dt>Made by</dt><dd>ThatOneIdleCat</dd><dt>Apps</dt><dd>${Object.keys(APPS).length}</dd><dt>Search shortcut</dt><dd>Ctrl + K</dd></dl>
+    <div class="links"><a href="https://www.youtube.com/@ThatOneIdleCat" target="_blank" rel="noopener">YouTube</a><a href="main%20menu/privacy.html">Privacy Policy</a></div>`));
+}
+
+/* ---------- shown until a game has a link ---------- */
+function needsLink(body, win) {
+  body.append(el("div", "nolink", `${ICON[win.id]}<h3>${APPS[win.id].name}</h3><p>This game needs to be linked.</p>`));
+}
+
+apply();
+})();
 </script>
 </body>
 </html>
