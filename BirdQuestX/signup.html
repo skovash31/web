@@ -61,7 +61,7 @@
     <button class="google" id="googleBtn" type="button">Sign up with Google</button>
     <button class="guest" id="guestBtn" type="button">Play without an account</button>
     <p class="guest-note">Guests can only play other guests.</p>
-    <p class="login">Already have an account? <a href="index.html">Log in</a></p>
+    <p class="login">Already have an account? <a href="login.html">Log in</a></p>
   </main>
 
   <script type="module">
@@ -105,7 +105,7 @@
         const cred = await createUserWithEmailAndPassword(auth, f.email.value.trim(), f.password.value);
         await updateProfile(cred.user, { displayName: f.username.value.trim() });
         rememberAccount(cred.user, f.username.value.trim());
-        location.href = "mainpage.html";
+        location.href = "index.html";
       } catch (err) {
         showError(err.message.replace("Firebase: ", ""));
         submitBtn.disabled = false;
@@ -117,7 +117,7 @@
       try {
         const cred = await signInWithPopup(auth, new GoogleAuthProvider());
         rememberAccount(cred.user, cred.user.displayName || cred.user.email || 'Player');
-        location.href = "mainpage.html";
+        location.href = "index.html";
       } catch (err) {
         showError(err.message.replace("Firebase: ", ""));
       }

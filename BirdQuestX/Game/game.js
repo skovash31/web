@@ -112,7 +112,7 @@ const BOT_LEVELS = {
 const PUBLIC_ROOM_SLOTS = 10;
 const JOIN_TIMEOUT = 6000;
 
-// Profile (shared with ../mainpage.html)
+// Profile (shared with ../index.html)
 const ACCOUNT_KEY = 'birdQuestXAccount';
 const NAME_KEY = 'birdQuestXName';
 const NAME_MAX = 16;
@@ -122,7 +122,7 @@ const FRIEND_CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/; // same letters as room codes
 
 const ASSETS = '../BQX assets/';
 const BIRD_KEY = 'birdQuestXBird';
-const AVATAR_KEY = 'birdQuestXAvatar';    // also read by ../mainpage.html
+const AVATAR_KEY = 'birdQuestXAvatar';    // also read by ../index.html
 const AVATAR_SIZE = 96;                   // pictures are shrunk to 96x96
 const AVATAR_MAX = 60000;                 // max characters of a saved picture
 const AVATAR_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;

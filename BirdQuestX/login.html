@@ -90,7 +90,7 @@
       try {
         const credential = await signInWithEmailAndPassword(auth, email, password);
         rememberAccount(credential.user);
-        location.href = 'mainpage.html';
+        location.href = 'index.html';
       } catch (err) {
         errorBox.textContent = err.message.replace("Firebase: ", "");
       }
@@ -101,7 +101,7 @@
       try {
         const credential = await signInWithPopup(auth, new GoogleAuthProvider());
         rememberAccount(credential.user);
-        location.href = "mainpage.html";
+        location.href = "index.html";
       } catch (err) {
         errorBox.textContent = err.message.replace("Firebase: ", "");
       }
