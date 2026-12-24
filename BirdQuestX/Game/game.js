@@ -115,6 +115,7 @@ const BOT_LEVELS = {
 };
 const PUBLIC_ROOM_SLOTS = 10;
 const JOIN_TIMEOUT = 6000;
+const HELLO_TIMEOUT = 12000;              // ms for a new connection to open and say hello
 
 // Profile (shared with ../index.html)
 const ACCOUNT_KEY = 'birdQuestXAccount';
@@ -167,6 +168,7 @@ let roomCode = '';
 let randomMatchActive = false;
 let randomMatchSlot = 1;
 let joinTimer = null;
+let lobbyAction = 0;      // goes up each time the player picks something in the lobby
 
 let myName = 'Player';
 let selectedCharacter = null;
@@ -206,6 +208,8 @@ let loopRunning = false;
 let simTick = 0;          // fixed steps since the match started
 let stepAccumulator = 0;
 let lastFrameTime = 0;
+let lastDrawTime = 0;       // when the browser last let us draw (it stops in hidden tabs)
+let backgroundClock = null;
 let matchNo = 0;          // counts matches on this connection so old messages are ignored
 
 // What we know about the opponent, used to spot impossible moves
@@ -1141,6 +1145,7 @@ function showFriendDatabaseError(error) {
 
 function backToProfile() {
     closeProfileScreen();
+    newLobbyAction();
     randomMatchActive = false;
     closeNetwork();
     resetLobbyUi();
@@ -1159,7 +1164,15 @@ function generateRoomCode() {
     return code;
 }
 
+// Call when the player picks any way to play. Cancels an FFA room we're still joining, and
+// lets slow lookups notice (their number is out of date) that the player moved on.
+function newLobbyAction() {
+    if (ffa.active) leaveFFA('', true);
+    return ++lobbyAction;
+}
+
 function createRoom() {
+    newLobbyAction();
     randomMatchActive = false;
     closeNetwork();
     isHost = true;
@@ -1202,6 +1215,7 @@ function joinRoom() {
         return;
     }
 
+    newLobbyAction();
     randomMatchActive = false;
     closeNetwork();
     isHost = false;
@@ -1228,6 +1242,7 @@ function joinRoom() {
 // Random match: try to hold public slot 1..N as the waiting host.
 // If a slot is already held, connect to whoever holds it instead.
 function randomMatch() {
+    newLobbyAction();
     closeNetwork();
     randomMatchActive = true;
     ui.yourRoomCode.hidden = true;
@@ -1674,13 +1689,31 @@ function send(msg) {
     if (connection && connection.open) connection.send(msg);
 }
 
+// Someone started connecting but never got through. PeerJS doesn't send 'close' for a
+// connection that never opened, so without this the room would stay "busy" forever.
+function dropFailedConnection(conn) {
+    if (connection !== conn || match.phase !== 'idle') return;
+    connection = null;
+    conn.close();
+    if (randomMatchActive) {
+        if (isHost) showStatus('Waiting for a random player...', 'info');
+        else tryNextRandomRoom(randomMatchSlot);
+    } else if (isHost) {
+        showStatus("A player couldn't connect. Still waiting for someone to join...", 'info');
+    } else {
+        closeNetwork();
+        showStatus("Couldn't connect to that room. Please try again.", 'error');
+    }
+}
+
 function handleConnection(conn) {
     connection = conn;
+    resetPeerInfo();
+    setTimeout(() => { if (!peerInfo.hello) dropFailedConnection(conn); }, HELLO_TIMEOUT);
 
     conn.on('open', () => {
         if (connection !== conn) return;
         showStatus('Connected! Getting ready...', 'success');
-        resetPeerInfo();
         conn.send({
             type: 'hello',
             name: myName,
@@ -1709,7 +1742,9 @@ function handleConnection(conn) {
 
     conn.on('error', (err) => {
         console.error('Connection error:', err);
-        if (connection === conn && match.phase === 'idle') showStatus('Connection failed', 'error');
+        if (connection !== conn || match.phase !== 'idle') return;
+        if (conn.open) showStatus('Connection failed', 'error');
+        else dropFailedConnection(conn);
     });
 }
 
@@ -1965,10 +2000,7 @@ function startMatch() {
     startRound(1);
     applyMyFx(); // admin's own effects (only in bot matches)
 
-    if (!loopRunning) {
-        loopRunning = true;
-        requestAnimationFrame(gameLoop);
-    }
+    startLoop();
 }
 
 function resetPlayer(player, x, facing) {
@@ -2623,6 +2655,13 @@ function updateMatchPhase(now) {
     }
 }
 
+function startLoop() {
+    startBackgroundClock();
+    if (loopRunning) return;
+    loopRunning = true;
+    requestAnimationFrame(gameLoop);
+}
+
 function gameLoop() {
     if (match.phase === 'idle') {
         loopRunning = false;
@@ -2630,6 +2669,42 @@ function gameLoop() {
     }
 
     const now = performance.now();
+    lastDrawTime = now;
+    runSteps(now);
+
+    if (ffa.active) drawFFA(now);
+    else draw(now);
+    requestAnimationFrame(gameLoop);
+}
+
+// Browsers stop drawing hidden tabs. The match has to keep going anyway, or the other
+// players freeze (and the anti-cheat thinks we're ignoring them). Normal timers slow down
+// in hidden tabs too, but a worker's timer doesn't.
+function startBackgroundClock() {
+    if (backgroundClock) return;
+    try {
+        const url = URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33);'], { type: 'text/javascript' }));
+        const worker = new Worker(url);
+        worker.onmessage = backgroundTick;
+        backgroundClock = () => { worker.terminate(); URL.revokeObjectURL(url); };
+    } catch (e) {
+        const timer = setInterval(backgroundTick, 33); // no workers: better than nothing
+        backgroundClock = () => clearInterval(timer);
+    }
+}
+
+function backgroundTick() {
+    if (match.phase === 'idle') {
+        if (backgroundClock) backgroundClock();
+        backgroundClock = null;
+        return;
+    }
+    if (botMatch) return; // nobody is waiting for us, so practice matches pause
+    const now = performance.now();
+    if (now - lastDrawTime > 150) runSteps(now); // only while gameLoop isn't being called
+}
+
+function runSteps(now) {
     stepAccumulator += now - lastFrameTime;
     lastFrameTime = now;
 
@@ -2641,10 +2716,6 @@ function gameLoop() {
         steps++;
     }
     if (steps === MAX_STEPS_PER_FRAME) stepAccumulator = 0; // tab was asleep: don't fast-forward
-
-    if (ffa.active) drawFFA(now);
-    else draw(now);
-    requestAnimationFrame(gameLoop);
 }
 
 function step(now) {
@@ -2961,6 +3032,7 @@ function renderAbuseAdmin() {
    ===================================================================== */
 
 function startBotMatch() {
+    newLobbyAction();
     randomMatchActive = false;
     closeNetwork();
     resetLobbyUi();
@@ -3265,6 +3337,7 @@ function setupFFA() {
 
 async function hostFFA() {
     if (!staffRole()) return showStatus('Only the Owner and CoOwner can host FFA rooms.', 'error');
+    const action = newLobbyAction();
     randomMatchActive = false;
     closeNetwork();
     resetLobbyUi();
@@ -3276,11 +3349,17 @@ async function hostFFA() {
             const candidate = generateRoomCode();
             if (!(await get(ref(database, `ffaRooms/${candidate}`))).exists()) code = candidate;
         }
+        if (action !== lobbyAction) return; // they picked something else meanwhile
         if (!code) return showStatus('Could not make a room code. Try again.', 'error');
         const roomRef = ref(database, `ffaRooms/${code}`);
         await set(roomRef, { host: signedInUser.uid, createdAt: Date.now() });
+        if (action !== lobbyAction) {
+            remove(roomRef).catch(() => {});
+            return;
+        }
         onDisconnect(roomRef).remove(); // the room closes if we lose connection
     } catch (error) {
+        if (action !== lobbyAction) return;
         return showStatus(`Could not create the room: ${error.message}. Publish the database rules.`, 'error');
     }
 
@@ -3704,6 +3783,7 @@ async function joinFFA() {
     if (!signedInUser) return showStatus('You need an account to join FFA. Sign in first.', 'error');
     if (isBanned) return showStatus('This account is banned from online matches.', 'error');
 
+    const action = newLobbyAction();
     randomMatchActive = false;
     closeNetwork();
     resetLobbyUi();
@@ -3712,8 +3792,10 @@ async function joinFFA() {
     try {
         room = (await get(ref(database, `ffaRooms/${code}`))).val();
     } catch (error) {
+        if (action !== lobbyAction) return;
         return showStatus(`Could not look up the room: ${error.message}`, 'error');
     }
+    if (action !== lobbyAction) return; // they picked something else meanwhile
     if (!room || typeof room.host !== 'string') return showStatus('No FFA room with that code.', 'error');
 
     Object.assign(ffa, { active: true, isHost: false, code, myId: '', hostUid: room.host, hostVerified: false, welcomed: false, players: [], winnerId: null, party: false });
@@ -3877,11 +3959,10 @@ function ffaShowGame() {
     showScreen('game');
     updateChatVisibility();
     if (!loopRunning) {
-        loopRunning = true;
         lastFrameTime = performance.now();
         stepAccumulator = 0;
-        requestAnimationFrame(gameLoop);
     }
+    startLoop();
 }
 
 function renderFFALobby(message) {
@@ -3964,8 +4045,8 @@ function joinPublicFFA(slot = 1) {
     if (slot > FFA_PUBLIC_SLOTS) return showStatus('Every public FFA room is full. Try again soon!', 'error');
     if (++ffa.joinTries > 20) return showStatus("Couldn't get into a public FFA room. Try again.", 'error');
 
+    newLobbyAction();
     randomMatchActive = false;
-    if (ffa.active) leaveFFA('', true);
     stopMatch();
     closeNetwork();
     resetLobbyUi();
@@ -4022,7 +4103,8 @@ function publicRoomLost() {
     showStatus('The room changed hands, finding it again...', 'info');
     ffa.joinTries = 0;
     // Wait a random moment so everyone doesn't try to run the room at once
-    setTimeout(() => { if (!ffa.active && match.phase === 'idle') joinPublicFFA(1); }, 400 + Math.random() * 1600);
+    const action = lobbyAction;
+    setTimeout(() => { if (action === lobbyAction && !ffa.active && match.phase === 'idle') joinPublicFFA(1); }, 400 + Math.random() * 1600);
 }
 
 function runPublicFFA(slot) {
