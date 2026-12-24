@@ -243,6 +243,7 @@ const match = {
 };
 
 const sprites = {};
+let skyImage = null;
 let groundImage = null;
 let eggImage = null;
 let nestImage = null;
@@ -316,6 +317,7 @@ function init() {
     Object.entries(BIRDS).forEach(([id, bird]) => {
         sprites[id] = { idle: loadImage(bird.idle), fly: bird.fly.map(loadImage) };
     });
+    skyImage = loadImage('Game Assets/Fight Sky.jpg');
     groundImage = loadImage('Game Assets/ground.png');
     eggImage = loadImage('Game Assets/Egg.png');
     nestImage = loadImage('Game Assets/Nest.png');
@@ -4249,6 +4251,18 @@ function drawFFA(now) {
    ===================================================================== */
 
 function drawSky(now, party) {
+    const img = skyImage;
+    if (!party && img && img.complete && img.naturalWidth) {
+        // Fill the whole arena without stretching: crop whatever sticks out, evenly
+        const scale = Math.max(CANVAS_WIDTH / img.naturalWidth, CANVAS_HEIGHT / img.naturalHeight);
+        const w = CANVAS_WIDTH / scale;
+        const h = CANVAS_HEIGHT / scale;
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(img, (img.naturalWidth - w) / 2, (img.naturalHeight - h) / 2, w, h, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        drawGround();
+        return;
+    }
+    // Party Mode, or the picture hasn't loaded yet
     const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_HEIGHT);
     if (party) {
         // Party Mode: colour-cycling sky and falling confetti
