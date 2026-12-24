@@ -272,8 +272,14 @@ const GAME_LINKS = { paint: "apps/paint.html", birdquest: "BirdQuestX/index.html
    - id: short, lowercase, no spaces (must be different from every other app)
    - url: the page that opens in the app's window
    - emoji (or image: "path/to/icon.png") is the app's icon
+   - only: ["email", ...] shows the app just to those signed-in accounts
+     (Google accounts, or email accounts with a verified email)
+     Note: this only hides the app. The page itself is still a normal
+     page on the site, so don't put real secrets in it.
    ===================================================================== */
 const STORE_APPS = [
+  { id: "secret", name: "Secret App", info: "Shh...", url: "extra/Secret/index.html", emoji: "🔒", w: 900, h: 560,
+    only: ["gabrielkovash7@gmail.com", "jrf14@gmail.com", "gabriel@thatoneidlecat.shop"] },
 ];
 
 (() => {
@@ -570,9 +576,32 @@ const storeOk = a => a && /^[a-z0-9-]{1,30}$/.test(a.id) && !(a.id in BUILT_IN) 
 const storeIcon = a => a.image
   ? tile(`<image href="${encodeURI(a.image)}" x="12" y="12" width="40" height="40"/>`)
   : tile(`<text x="32" y="34" text-anchor="middle" dominant-baseline="middle" font-size="30">${esc(a.emoji || "⭐")}</text>`);
+// Apps with an "only" list show just for those signed-in accounts
+function storeVisible(a) {
+  if (!storeOk(a)) return false;
+  if (!a.only) return true;
+  const u = acct.user;
+  return !!(u && u.emailVerified && u.email && a.only.map(e => e.toLowerCase()).includes(u.email.toLowerCase()));
+}
+// Everything ever installed here (kept even while a members-only app is hidden)
+function savedIds() {
+  try { const ids = JSON.parse(localStorage.getItem("idleos.installed") || "[]"); return Array.isArray(ids) ? ids : []; } catch { return []; }
+}
 function installedApps() {
-  let ids = []; try { ids = JSON.parse(localStorage.getItem("idleos.installed") || "[]"); } catch {}
-  return STORE_APPS.filter(a => storeOk(a) && ids.includes(a.id));
+  const ids = savedIds();
+  return STORE_APPS.filter(a => storeVisible(a) && ids.includes(a.id));
+}
+// Put installed apps on the desktop and take hidden ones off (after signing in or out)
+function syncStoreApps() {
+  const want = new Set(installedApps().map(a => a.id));
+  for (const a of STORE_APPS) {
+    if (want.has(a.id) && !(a.id in APPS)) addStoreApp(a);
+    else if (!want.has(a.id) && APPS[a.id]?.store) {
+      const w = wins.get(a.id); if (w) closeWin(w);
+      delete APPS[a.id]; delete GAME_LINKS[a.id]; delete ICON[a.id];
+    }
+  }
+  drawIcons();
 }
 function saveInstalled(ids) {
   try { localStorage.setItem("idleos.installed", JSON.stringify(ids)); } catch {}
@@ -583,13 +612,13 @@ function addStoreApp(a) {
   ICON[a.id] = storeIcon(a);
 }
 function install(a) {
-  saveInstalled([...new Set(installedApps().map(x => x.id).concat(a.id))]);
+  saveInstalled([...new Set(savedIds().concat(a.id))]);
   addStoreApp(a); drawIcons();
 }
 function uninstall(a) {
   const w = wins.get(a.id); if (w) closeWin(w);
   delete APPS[a.id]; delete GAME_LINKS[a.id]; delete ICON[a.id];
-  saveInstalled(installedApps().map(x => x.id).filter(id => id !== a.id));
+  saveInstalled(savedIds().filter(id => id !== a.id));
   drawIcons();
 }
 
@@ -599,7 +628,7 @@ function storeApp(body, win) {
     <input type="search" placeholder="Search apps" aria-label="Search apps"></div><div class="store-list"></div>`;
   const list = $(".store-list", box), find = $("input", box);
   function draw() {
-    const apps = STORE_APPS.filter(storeOk);
+    const apps = STORE_APPS.filter(storeVisible);
     const t = find.value.trim().toLowerCase();
     const shown = apps.filter(a => (a.name + " " + (a.info || "")).toLowerCase().includes(t));
     if (!apps.length) {
@@ -607,6 +636,7 @@ function storeApp(body, win) {
       find.hidden = true;
       return;
     }
+    find.hidden = false;
     if (!shown.length) { list.innerHTML = `<div class="store-empty"><h4>No apps found</h4><p>Try another search.</p></div>`; return; }
     list.replaceChildren(...shown.map(a => {
       const have = a.id in APPS;
@@ -626,8 +656,9 @@ function storeApp(body, win) {
     }));
   }
   find.oninput = draw;
+  acctViews.add(draw); // signing in can show members-only apps
   draw();
-  return { focus: find.hidden ? box : find };
+  return { focus: find.hidden ? box : find, destroy: () => acctViews.delete(draw) };
 }
 
 /* ---------- Settings ---------- */
@@ -748,6 +779,7 @@ function acctChanged() {
     av.style.backgroundImage = ""; av.textContent = "";
     chip.setAttribute("aria-label", "Account: sign in");
   }
+  syncStoreApps();
   acctViews.forEach(draw => draw());
 }
 function paintAvatar(av) {
@@ -928,8 +960,7 @@ function needsLink(body, win) {
 }
 
 // Apps installed from the App Store go back on the desktop
-installedApps().forEach(addStoreApp);
-drawIcons();
+syncStoreApps();
 
 apply();
 
