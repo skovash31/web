@@ -1,6 +1,10 @@
 # BirdQuestX
 Bird Quest X A GAME WHERE BIRDS FIGHT TO THE DEATH inspired by super smash bros
 
+## Accounts
+
+Bird Quest X uses the site account (the Account window on the IDLE OS desktop at the site's index.html). Signing in or out there signs you in or out of Bird Quest X too. `login.html` and `signup.html` just send people to it. Guests can still play other guests from the title menu ("or play as a guest").
+
 ## Friend system setup
 
 Player IDs are Firebase Authentication UIDs. Enable **Email/Password** and **Google** sign-in in Firebase Authentication, create a **Realtime Database**, and publish the rules from [`accounts/firebase-database.rules.json`](./accounts/firebase-database.rules.json) in the Firebase Realtime Database Rules console. The database URL is configured in [`accounts/firebase.js`](./accounts/firebase.js); if you create the database in a different region, replace it with the exact URL shown in the Firebase console.

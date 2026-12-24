@@ -40,6 +40,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
   text-align:center;
   white-space:nowrap;
   display:none;
+  pointer-events:none;
 }
 
 .btn{
@@ -90,6 +91,21 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
   cursor:pointer;
 }
 .logout-btn[hidden]{display:none}
+.guest-btn{
+  position:absolute;
+  left:50%;
+  top:83%;
+  transform:translateX(-50%);
+  padding:0.3em 0.9em;
+  border:0;
+  border-radius:999px;
+  background:rgba(0,0,0,0.45);
+  color:#fff;
+  font:600 clamp(0.65rem, 1.3cqw, 0.95rem) system-ui, sans-serif;
+  text-decoration:underline;
+  cursor:pointer;
+}
+.guest-btn[hidden]{display:none}
 .logout-btn:disabled{opacity:.6;cursor:wait}
 .user-badge span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
@@ -98,7 +114,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
 
 <main class="stage">
   <img class="bg" src="BQX%20assets/Menus/BirdQuestX.png" alt="">
-  <p class="account-note" id="accountNote">You need an account to play this game.</p>
+  <p class="account-note" id="accountNote">Sign in to play online.</p>
+  <button class="guest-btn" id="guestBtn" type="button" hidden>or play as a guest</button>
   <a class="btn play" id="playBtn" href="Game/index.html">Play</a>
   <a class="btn shop" href="Extra/Shop.html">Shop</a>
   <a class="btn about" href="Extra/about.html">About</a>
@@ -111,6 +128,18 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
 
 <script>
   const playBtn = document.getElementById('playBtn');
+
+  // Sign in with the site account: inside IDLE OS open its Account window,
+  // otherwise go to the site with the Account window open (then come back to Bird Quest X)
+  function openSiteLogin() {
+    try {
+      if (window.top !== window && window.top.idleOS) {
+        window.top.idleOS.openAccount('birdquest');
+        return;
+      }
+    } catch (error) { /* not our site around us */ }
+    location.href = '../index.html#account:birdquest';
+  }
   const accountNote = document.getElementById('accountNote');
   const accountKey = 'birdQuestXAccount';
 
@@ -178,7 +207,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
     ['birdQuestXAccount', 'birdQuestXGuest', 'birdQuestXName', 'birdQuestXAvatar'].forEach(key => {
       try { localStorage.removeItem(key); } catch (error) { /* storage blocked */ }
     });
-    location.href = 'login.html';
+    location.href = 'index.html';
   });
 
   if (!hasAccount() && isGuest) {
@@ -187,8 +216,19 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;font-f
     accountNote.style.display = 'block';
     playBtn.href = 'Game/index.html';
   } else if (!hasAccount()) {
+    // Not signed in: Play opens the site's account window
     accountNote.style.display = 'block';
-    playBtn.href = 'login.html';
+    playBtn.href = '../index.html#account:birdquest';
+    playBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      openSiteLogin();
+    });
+    const guestBtn = document.getElementById('guestBtn');
+    guestBtn.hidden = false;
+    guestBtn.addEventListener('click', () => {
+      try { localStorage.setItem('birdQuestXGuest', '1'); } catch (error) { /* storage blocked */ }
+      location.href = 'Game/index.html';
+    });
   } else {
     accountNote.style.display = 'none';
     playBtn.href = 'Game/index.html';

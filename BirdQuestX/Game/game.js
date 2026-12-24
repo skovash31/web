@@ -696,7 +696,7 @@ async function logOut() {
         return;
     }
     clearSavedAccount();
-    location.href = '../login.html';
+    location.href = '../index.html'; // the title menu, where Play signs in with the site account
 }
 
 // Everything this device remembers about who's playing (also cleared by ../index.html)

@@ -442,6 +442,7 @@ function aboutApp(body) {
 const BQX_ACCOUNT = "birdQuestXAccount";
 const acct = { ready: false, fb: null, user: null, profile: null, avatar: "", error: "" };
 const acctViews = new Set();
+let afterSignIn = null;   // app to open once someone signs in (e.g. Bird Quest X sent them here)
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
              set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
@@ -509,6 +510,11 @@ import("./BirdQuestX/accounts/firebase.js?v=5").then(fb => {
     acct.ready = true;
     acctChanged();
     if (!user) return;
+    if (afterSignIn) {
+      const next = afterSignIn; afterSignIn = null;
+      const w = wins.get("account"); if (w) closeWin(w);
+      openApp(next);
+    }
     try {
       const [profile, avatar] = await Promise.all([
         fb.get(fb.ref(fb.database, `users/${user.uid}/profile`)),
@@ -534,6 +540,20 @@ function syncBirdQuestQuiet(user) {
 }
 
 $("#acct").onclick = () => openApp("account");
+
+// Games (like Bird Quest X in its window) call this to send people to the site's sign-in
+window.idleOS = {
+  openAccount(then) {
+    afterSignIn = APPS[then] ? then : null;
+    if (acct.user && afterSignIn) { const next = afterSignIn; afterSignIn = null; openApp(next); return; }
+    openApp("account");
+  }
+};
+// index.html#account or #account:birdquest (from Bird Quest X opened on its own)
+{
+  const m = location.hash.match(/^#account(?::([a-z]+))?$/);
+  if (m) { history.replaceState(null, "", location.pathname + location.search); idleOS.openAccount(m[1]); }
+}
 
 function accountApp(body, win) {
   const box = el("div", "acct"); body.append(box);
