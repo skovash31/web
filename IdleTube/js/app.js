@@ -1,0 +1,309 @@
+/* Pages, routing and everything that is not the player. */
+(function () {
+  const S = Store.data, main = document.getElementById('main'), dlg = document.getElementById('dlg'), $ = (q, r = document) => r.querySelector(q);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const enc = encodeURIComponent, time = Player.time;
+  let videos = [], uploads = [], cleanup = [], topic = '', keepWide = false;
+
+  function load() {
+    const site = (window.IDLE_VIDEOS || []).filter(v => v && v.id && v.src).map(v => ({ channel: 'Idle Tube', title: v.id, topic: 'Videos', ...v }));
+    const mine = uploads.filter(u => !u.owner || u.owner === Account.uid).sort((a, b) => b.added - a.added).map(u => ({ ...u, mine: true, channel: me() }));
+    videos = [...mine, ...site];
+  }
+  const me = () => Account.name || S.name;
+  const find = id => videos.find(v => v.id === id);
+  const pick = ids => ids.map(find).filter(Boolean);
+  const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const avatar = (n, big = '') => `<span class="avatar ${big}" style="background:hsl(${hue(n)} 75% 78%)" aria-hidden="true">${esc([...n][0] || '?')}</span>`;
+  const chanLink = n => `#/channel/${enc(n)}`;
+  let toastT;
+  function toast(msg) { const t = $('.toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2800); }
+
+  /* ---------- cards ---------- */
+  function card(v) {
+    const p = S.progress[v.id], d = v.duration, n = S.plays[v.id];
+    const pic = v.scene ? '<canvas width="480" height="270"></canvas>' : v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : `<video src="${esc(v.src)}#t=1" preload="metadata" muted playsinline></video>`;
+    return `<article class="card" data-id="${esc(v.id)}"><a class="thumb" href="#/watch/${enc(v.id)}" tabindex="-1" aria-hidden="true">${pic}${d ? `<span class="len">${time(d)}</span>` : ''}${p && d ? `<span class="seen" style="width:${p / d * 100}%"></span>` : ''}</a>
+      <div class="info">${avatar(v.channel)}<div><h3><a href="#/watch/${enc(v.id)}">${esc(v.title)}</a></h3><p><a href="${chanLink(v.channel)}">${esc(v.channel)}</a>${n ? ` · Played ${n === 1 ? 'once' : n + ' times'}` : ''}</p></div></div></article>`;
+  }
+  const grid = list => `<div class="grid">${list.map(card).join('')}</div>`;
+  const empty = (h, p, btn = '') => `<div class="empty"><h2>${h}</h2><p>${p}</p>${btn}</div>`;
+
+  /* Draw thumbnails, and play them while the pointer is over the card. */
+  function wire(root = main) {
+    root.querySelectorAll('.card').forEach(el => {
+      const v = find(el.dataset.id), cv = $('canvas', el); if (!v || !cv) return;
+      Scenes.draw(v.scene, cv, v.poster);
+      let raf;
+      const stop = () => { cancelAnimationFrame(raf); raf = 0; Scenes.draw(v.scene, cv, v.poster); };
+      el.onmouseenter = () => { if (calm.matches || raf) return; const t0 = performance.now(); const f = n => { Scenes.draw(v.scene, cv, (v.poster + (n - t0) / 1000) % v.duration); raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); };
+      el.onmouseleave = stop; cleanup.push(() => cancelAnimationFrame(raf));
+    });
+  }
+
+  /* ---------- pages ---------- */
+  const pages = {
+    home() {
+      const topics = [...new Set(videos.map(v => v.topic).filter(Boolean))];
+      if (topic && !topics.includes(topic)) topic = '';
+      if (!videos.length) { main.innerHTML = empty('No videos yet', 'Upload the first one and it will show up here.', '<a class="btn sun" href="#/upload">Upload a video</a>'); return; }
+      main.innerHTML = `<h1 class="vh">Videos</h1>
+        <div class="topics" role="group" aria-label="Topics">${['', ...topics].map(t => `<button class="btn" data-t="${esc(t)}" aria-pressed="${t === topic}">${esc(t || 'Everything')}</button>`).join('')}</div><div id="list"></div>`;
+      const list = () => { $('#list').innerHTML = grid(videos.filter(v => !topic || v.topic === topic)); wire($('#list')); };
+      main.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { topic = b.dataset.t; main.querySelectorAll('[data-t]').forEach(x => x.setAttribute('aria-pressed', x === b)); list(); });
+      list();
+    },
+
+    search(q) {
+      document.title = `${q} – Idle Tube`; $('.search input').value = q;
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean).map(w => ' ' + w); // match from the start of a word
+      const hits = videos.map(v => {
+        const a = ' ' + v.title.toLowerCase(), b = ` ${v.channel} ${v.topic} ${v.desc || ''}`.toLowerCase();
+        return { v, s: words.every(w => a.includes(w) || b.includes(w)) ? 1 + words.filter(w => a.includes(w)).length : 0 };
+      }).filter(x => x.s).sort((a, b) => b.s - a.s).map(x => x.v);
+      main.innerHTML = `<div class="head"><h1>Results for “${esc(q)}”</h1></div>${hits.length ? grid(hits) : empty('No matches', 'Try fewer or different words, or browse everything on the home page.', '<a class="btn" href="#/">Browse everything</a>')}`;
+      wire();
+    },
+
+    channel(name) {
+      const list = videos.filter(v => v.channel === name), own = name === me();
+      document.title = `${name} – Idle Tube`;
+      main.innerHTML = `<div class="head row between"><div class="row" style="gap:20px">${avatar(name, 'big')}<div><h1>${esc(name)}</h1><p class="meta">${list.length} video${list.length === 1 ? '' : 's'}</p></div></div>${own ? '<a class="btn sun" href="#/upload">Upload a video</a>' : follow(name)}</div>
+        ${list.length ? grid(list) : empty('No videos here', own ? 'Your uploads will show up on this page.' : 'This channel has nothing to watch.')}`;
+      wireFollow(); wire();
+    },
+
+    following() {
+      const list = videos.filter(v => S.follows.includes(v.channel));
+      main.innerHTML = `<div class="head"><h1>Following</h1></div>${S.follows.length ? `<div class="topics">${S.follows.map(n => `<a class="btn" href="${chanLink(n)}">${esc(n)}</a>`).join('')}</div>${grid(list)}` : empty('You are not following anyone yet', 'Follow a channel from any video and its uploads collect here.', '<a class="btn sun" href="#/">Find something to follow</a>')}`;
+      wire();
+    },
+
+    library() {
+      const hist = pick(S.history.map(h => h.id)), mine = videos.filter(v => v.mine);
+      const sec = (h, list, link, none) => `<section class="section"><div class="row between"><h2>${esc(h)}</h2>${list.length > 4 && link ? `<a class="btn" href="${link}">See all ${list.length}</a>` : ''}</div>${list.length ? grid(list.slice(0, 4)) : `<p class="meta">${none}</p>`}</section>`;
+      main.innerHTML = `<div class="head"><h1>Library</h1></div>
+        ${sec('History', hist, '#/library/history', 'Videos you watch will be listed here.')}
+        ${Object.keys(S.lists).map(k => sec(k, pick(S.lists[k]), `#/library/list/${enc(k)}`, 'Nothing saved. Use Save under a video to add it.')).join('')}
+        ${sec('Liked', pick(S.likes), '#/library/liked', 'Videos you like will be listed here.')}
+        ${sec('Your uploads', mine, chanLink(me()), 'Nothing uploaded yet.')}
+        <section class="section form"><h2>Settings</h2><br>
+          ${Account.user ? '<p>Your channel uses your account name. <button class="link" id="acctLink">Open account</button></p><br>' : `<form id="nameForm"><label class="field">Your channel name<input name="n" maxlength="40" required value="${esc(S.name)}"></label></form>`}
+          <label class="check"><input type="checkbox" id="ai" ${S.autoIdle ? 'checked' : ''}> Start idle mode after three minutes without activity</label><br>
+          <div class="row"><button class="btn" id="theme">Switch to ${isDark() ? 'light' : 'dark'} colours</button><button class="btn bad" id="wipe">Clear history</button></div>
+          <br>${Account.user ? '' : '<p class="meta">Your library is saved in this browser. <button class="link" id="acctLink">Sign in</button> to keep it with your account.</p>'}</section>`;
+      wire();
+      $('#acctLink').onclick = () => Account.show();
+      if ($('#nameForm')) $('#nameForm').onsubmit = e => e.preventDefault();
+      if ($('#nameForm')) $('#nameForm input').onchange = e => { const n = e.target.value.trim(); if (!n) { e.target.value = S.name; return; } S.name = n; Store.save(); load(); route(); toast('Channel name saved'); };
+      $('#ai').onchange = e => { S.autoIdle = e.target.checked; Store.save(); };
+      $('#theme').onclick = () => { S.theme = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = S.theme; Store.save(); $('#theme').textContent = `Switch to ${isDark() ? 'light' : 'dark'} colours`; };
+      $('#wipe').onclick = () => { S.history = []; S.progress = {}; S.plays = {}; Store.save(); route(); toast('History cleared'); };
+    },
+
+    list(kind, name) {
+      const src = kind === 'history' ? S.history.map(h => h.id) : kind === 'liked' ? S.likes : S.lists[name];
+      if (!src) return pages.missing();
+      const list = pick(src), title = kind === 'history' ? 'History' : kind === 'liked' ? 'Liked' : name;
+      main.innerHTML = `<div class="head row between"><h1>${esc(title)}</h1>${kind === 'list' && name !== 'Watch later' ? '<button class="btn bad" id="dl">Delete list</button>' : ''}</div>${list.length ? grid(list) : empty('Nothing here', 'Videos you add will show up on this page.')}`;
+      if ($('#dl')) $('#dl').onclick = () => ask(`Delete “${name}”?`, 'The videos themselves stay where they are.', 'Delete list', () => { delete S.lists[name]; Store.save(); location.hash = '#/library'; });
+      wire();
+    },
+
+    watch(id) {
+      const v = find(id);
+      if (!v) return pages.missing('This video is not here', 'It may have been removed, or uploaded in a different browser.');
+      document.title = `${v.title} – Idle Tube`;
+      S.history = [{ id, at: Date.now() }, ...S.history.filter(h => h.id !== id)].slice(0, 200);
+      const i = videos.indexOf(v), rest = [...videos.slice(i + 1), ...videos.slice(0, i)];
+      const near = x => (x.topic === v.topic ? 1 : 0) + (x.channel === v.channel ? 1 : 0);
+      const seen = new Set(S.history.slice(0, 6).map(h => h.id));
+      const next = rest.sort((a, b) => seen.has(a.id) - seen.has(b.id) || near(b) - near(a)).slice(0, 10);
+      main.innerHTML = `<div class="watch ${keepWide ? 'wide' : ''}"><div class="playerhost"></div>
+        <div class="about"><h1>${esc(v.title)}</h1><div class="row between"><div class="row"><a class="chan" href="${chanLink(v.channel)}">${avatar(v.channel)}${esc(v.channel)}</a>${v.mine ? '' : follow(v.channel)}</div>
+          <div class="row"><button class="btn" id="like"></button><button class="btn" id="saveTo">Save</button><button class="btn" id="share">${v.mine ? 'Publish' : 'Copy link'}</button>${v.mine ? `<a class="btn" href="#/edit/${enc(id)}">Edit</a>` : ''}</div></div>
+          <p class="desc">${esc(v.desc) || '<span class="meta">No description.</span>'}</p>
+          <section class="comments"><h2>Notes</h2><p class="meta">Notes are private. Only you can see them.</p><form><input name="c" maxlength="1000" required placeholder="Add a note" aria-label="Add a note" autocomplete="off"><button class="btn sun">Add</button></form><ul></ul></section></div>
+        <aside class="side" ${next.length ? "" : "hidden"}><div class="row between"><h2>Up next</h2><label class="check"><input type="checkbox" id="auto" ${S.autoplay ? 'checked' : ''}> Autoplay</label></div><ul class="next">${next.map(x => `<li>${card(x)}</li>`).join('')}</ul></aside></div>`;
+      wire(); wireFollow();
+      const like = () => { const y = S.likes.includes(id), b = $('#like'); b.textContent = y ? 'Liked' : 'Like'; b.setAttribute('aria-pressed', y); };
+      like(); $('#like').onclick = () => { Store.toggle(S.likes, id); like(); };
+      $('#saveTo').onclick = () => saveDialog(id);
+      $('#auto').onchange = e => { S.autoplay = e.target.checked; Store.save(); };
+      $('#share').onclick = () => v.mine ? publishDialog(v) : copy(location.href, 'Link copied');
+      const notes = () => {
+        const c = S.comments[id] || [];
+        $('.comments ul').innerHTML = c.map((x, n) => `<li><p>${esc(x.text)}</p><p class="meta">${new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} · <button class="link" data-n="${n}">Delete</button></p></li>`).join('');
+        main.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { c.splice(+b.dataset.n, 1); Store.save(); notes(); });
+      };
+      notes();
+      $('.comments form').onsubmit = e => { e.preventDefault(); const f = e.target.c, text = f.value.trim(); if (!text) return; (S.comments[id] ||= []).unshift({ text, at: Date.now() }); Store.save(); f.value = ''; notes(); };
+
+      let url; if (v.blob) url = URL.createObjectURL(v.blob);
+      const p = Player.create($('.playerhost'), { ...v, url }, {
+        onWide() { keepWide = !keepWide; $('.watch').classList.toggle('wide', keepWide); },
+        onEnded() { if (S.autoplay && next[0]) location.hash = `#/watch/${enc(next[0].id)}`; }
+      });
+      let counted = false; const count = () => { if (!counted) { counted = true; S.plays[id] = (S.plays[id] || 0) + 1; Store.save(); } };
+      if (!p.media.paused) count(); p.media.addEventListener('play', count);
+      cleanup.push(() => { p.destroy(); if (url) URL.revokeObjectURL(url); });
+      Store.save();
+    },
+
+    upload() {
+      main.innerHTML = `<div class="form"><div class="head"><h1>Upload a video</h1></div>
+        <label class="drop"><b>Drop a video here, or choose a file</b><span class="meta">MP4 and WebM work best. The file stays in this browser until you publish it.</span><input class="vh" type="file" accept="video/*"></label><p class="err" role="alert" hidden></p><div id="details"></div></div>`;
+      const drop = $('.drop'), err = $('.err');
+      const take = async file => {
+        if (!file) return; err.hidden = true; $('#details').innerHTML = '<p class="meta">Reading the video…</p>';
+        try {
+          const info = await probe(file); drop.hidden = true;
+          editor({ title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), desc: '', topic: '', ...info }, file);
+        } catch (e) { $('#details').innerHTML = ''; err.hidden = false; err.textContent = e.message; }
+      };
+      $('input', drop).onchange = e => take(e.target.files[0]);
+      drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+      drop.ondragleave = () => drop.classList.remove('over');
+      drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); take(e.dataTransfer.files[0]); };
+    },
+
+    edit(id) {
+      const u = uploads.find(x => x.id === id); if (!u) return pages.missing();
+      main.innerHTML = '<div class="form"><div class="head"><h1>Edit video</h1></div><p class="err" role="alert" hidden></p><div id="details"></div></div>';
+      editor(u, u.blob, u);
+    },
+
+    missing(h = 'Page not found', p = 'The link may be old or mistyped.') { main.innerHTML = empty(h, p, '<a class="btn sun" href="#/">Go home</a>'); }
+  };
+
+  /* ---------- uploading ---------- */
+  function grab(vid) {
+    const c = document.createElement('canvas'); c.width = 480; c.height = 270;
+    const k = Math.max(480 / vid.videoWidth, 270 / vid.videoHeight), w = vid.videoWidth * k, h = vid.videoHeight * k;
+    c.getContext('2d').drawImage(vid, (480 - w) / 2, (270 - h) / 2, w, h); return c.toDataURL('image/jpeg', .8);
+  }
+  function probe(file) {
+    return new Promise((ok, no) => {
+      const vid = document.createElement('video'), url = URL.createObjectURL(file);
+      const fail = () => { clearTimeout(tm); URL.revokeObjectURL(url); no(new Error('This browser cannot play that file. Try an MP4 (H.264) or WebM video.')); };
+      const tm = setTimeout(fail, 20000);
+      vid.muted = true; vid.playsInline = true; vid.preload = 'auto'; vid.onerror = fail;
+      let sought = false;
+      vid.onloadeddata = () => { if (sought) return; sought = true; if (!vid.videoWidth) return fail(); vid.currentTime = isFinite(vid.duration) ? Math.min(1, vid.duration / 3) : .1; };
+      vid.onseeked = () => { clearTimeout(tm); vid.onerror = null; const r = { duration: isFinite(vid.duration) ? vid.duration : 0, thumb: grab(vid) }; URL.revokeObjectURL(url); ok(r); };
+      vid.src = url;
+    });
+  }
+  function editor(v, blob, old) {
+    const url = URL.createObjectURL(blob); cleanup.push(() => URL.revokeObjectURL(url));
+    let thumb = v.thumb;
+    $('#details').innerHTML = `<video controls playsinline src="${url}"></video><div class="row" style="margin-bottom:22px"><button class="btn" id="snap">Use this frame as the thumbnail</button><img id="tp" src="${esc(thumb)}" alt="Current thumbnail" style="height:54px;border-radius:12px"></div>
+      <form><label class="field">Title<input name="title" maxlength="100" required value="${esc(v.title)}"></label><label class="field">Description<textarea name="desc" rows="4" maxlength="5000">${esc(v.desc)}</textarea></label>
+      <label class="field">Topic<input name="topic" maxlength="30" list="tl" value="${esc(v.topic)}" placeholder="Travel, Animals, Drawing…"><datalist id="tl">${[...new Set(videos.map(x => x.topic).filter(Boolean))].map(t => `<option>${esc(t)}</option>`).join('')}</datalist></label>
+      <div class="row"><button class="btn sun">${old ? 'Save changes' : 'Upload'}</button><a class="btn" href="${old ? `#/watch/${enc(old.id)}` : '#/'}">Cancel</a>${old ? '<button type="button" class="btn bad" id="del">Delete video</button>' : ''}</div></form>`;
+    $('#snap').onclick = () => { const e = $('#details video'); if (e.videoWidth) { thumb = grab(e); $('#tp').src = thumb; toast('Thumbnail updated'); } };
+    $('#details form').onsubmit = async e => {
+      e.preventDefault(); const f = e.target, b = $('.btn.sun', f), err = $('.err'); if (!f.title.value.trim()) return;
+      b.disabled = true; err.hidden = true;
+      const field = n => f.elements[n].value.trim();
+      const rec = { id: old ? old.id : 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), added: old ? old.added : Date.now(), owner: old ? old.owner : Account.uid, title: field('title'), desc: field('desc'), topic: field('topic') || 'Uploads', thumb, duration: v.duration, type: blob.type, blob };
+      try {
+        await Store.putUpload(rec); if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+        uploads = [...uploads.filter(x => x.id !== rec.id), rec]; load(); toast(old ? 'Changes saved' : 'Uploaded'); location.hash = `#/watch/${rec.id}`;
+      } catch (x) { b.disabled = false; err.hidden = false; err.textContent = x && x.name === 'QuotaExceededError' ? 'This browser is out of storage space. Delete an upload or try a smaller file.' : 'The video could not be saved. Private windows often block storage; try a normal window.'; err.scrollIntoView({ block: 'center' }); }
+    };
+    if (old) $('#del').onclick = () => ask('Delete this video?', 'It will be removed from this browser and cannot be recovered.', 'Delete video', async () => {
+      try { await Store.removeUpload(old.id); } catch (x) { return toast('The video could not be deleted'); }
+      Store.forget(old.id); uploads = uploads.filter(x => x.id !== old.id); load(); location.hash = '#/'; toast('Video deleted');
+    });
+  }
+
+  /* ---------- small pieces ---------- */
+  const isDark = () => S.theme ? S.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  function follow(n) { const y = S.follows.includes(n); return `<button class="btn" data-follow="${esc(n)}" aria-pressed="${y}">${y ? 'Following' : 'Follow'}</button>`; }
+  function wireFollow() { main.querySelectorAll('[data-follow]').forEach(b => b.onclick = () => { const y = Store.toggle(S.follows, b.dataset.follow); b.textContent = y ? 'Following' : 'Follow'; b.setAttribute('aria-pressed', y); sideChannels(); }); }
+  function sideChannels() { $('#chans').innerHTML = S.follows.length ? `<h2>Channels</h2>${S.follows.map(n => `<a href="${chanLink(n)}">${avatar(n)}<span>${esc(n)}</span></a>`).join('')}` : ''; }
+  $('#menuBtn').onclick = e => { S.mini = !S.mini; Store.save(); document.body.classList.toggle('mini', S.mini); e.currentTarget.setAttribute('aria-pressed', S.mini); };
+  async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch (e) { toast('Copying is blocked here. Copy it by hand instead.'); } }
+  function open(html) { dlg.innerHTML = html; dlg.showModal(); dlg.querySelectorAll('[data-close]').forEach(b => b.onclick = () => dlg.close()); }
+  dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+  function ask(h, p, yes, fn) { open(`<h2>${esc(h)}</h2><p>${esc(p)}</p><div class="row"><button class="btn sun" id="yes">${esc(yes)}</button><button class="btn" data-close>Keep it</button></div>`); $('#yes').onclick = () => { dlg.close(); fn(); }; }
+  function saveDialog(id) {
+    const show = () => {
+      open(`<h2>Save to</h2>${Object.keys(S.lists).map(k => `<label class="check"><input type="checkbox" value="${esc(k)}" ${S.lists[k].includes(id) ? 'checked' : ''}> ${esc(k)}</label>`).join('')}<form style="margin-top:12px"><input type="text" name="n" maxlength="40" placeholder="New list name" aria-label="New list name"><div class="row"><button class="btn">Create list</button><button type="button" class="btn sun" data-close>Done</button></div></form>`);
+      dlg.querySelectorAll('[type=checkbox]').forEach(c => c.onchange = () => Store.toggle(S.lists[c.value], id));
+      $('form', dlg).onsubmit = e => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; if (!Object.hasOwn(S.lists, n)) S.lists = { ...S.lists, [n]: [id] }; else if (!S.lists[n].includes(id)) S.lists[n].unshift(id); Store.save(); dlg.close(); show(); };
+    };
+    show();
+  }
+  function publishDialog(v) {
+    const ext = /webm/.test(v.type) ? 'webm' : /quicktime/.test(v.type) ? 'mov' : /ogg/.test(v.type) ? 'ogv' : 'mp4';
+    const slug = v.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || v.id, mb = v.blob.size / 1048576;
+    const q = s => JSON.stringify(s), code = `{\n  id: ${q(slug)},\n  title: ${q(v.title)},\n  channel: ${q(v.channel)},\n  topic: ${q(v.topic)},\n  desc: ${q(v.desc)},\n  duration: ${Math.round(v.duration)},\n  src: ${q(`videos/${slug}.${ext}`)}\n},`;
+    open(`<h2>Publish for everyone</h2><p>Right now this video is only in your browser. To put it on your site:</p><ol><li>Download the file and put it in the <b>videos</b> folder.</li><li>Paste this into <b>videos.js</b>, between the brackets.</li><li>Push to GitHub.</li></ol><pre>${esc(code)}</pre>${mb > 100 ? `<p class="err">This file is ${Math.round(mb)} MB. GitHub rejects files over 100 MB, so compress it first.</p>` : ''}<div class="row"><button class="btn sun" id="cp">Copy entry</button><button class="btn" id="dn">Download file</button><button class="btn" data-close>Close</button></div>`);
+    $('#cp').onclick = () => copy(code, 'Entry copied');
+    $('#dn').onclick = () => { const a = document.createElement('a'), u = URL.createObjectURL(v.blob); a.href = u; a.download = `${slug}.${ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 30000); };
+  }
+
+  /* ---------- idle mode: scenes drift past with a clock until you move ---------- */
+  let last = Date.now();
+  function idle() {
+    if ($('.idle')) return;
+    if (dlg.open) dlg.close();
+    const m = $('.stage [data-a=play]'); if (m && !$('.stage').classList.contains('paused')) m.click();
+    const box = document.createElement('section'); box.className = 'idle'; box.tabIndex = -1; box.setAttribute('aria-label', 'Idle mode. Press any key to leave.');
+    box.innerHTML = '<canvas width="1600" height="900"></canvas><canvas width="1600" height="900"></canvas><div><time></time></div>';
+    document.body.append(box); const back = document.activeElement; box.focus();
+    const cs = box.querySelectorAll('canvas'), order = Scenes.videos.slice().sort(() => Math.random() - .5), began = performance.now(), HOLD = 40;
+    let raf, turn = -1, shown = [null, null], origin;
+    const frame = now => {
+      const s = Math.max(0, now - began) / 1000, n = Math.floor(s / HOLD);
+      if (n !== turn) { turn = n; const v = order[n % order.length]; shown[n % 2] = { v, from: s }; cs[n % 2].classList.add('on'); cs[1 - n % 2].classList.remove('on'); }
+      const into = s - n * HOLD;
+      shown.forEach((x, k) => { if (x && (k === n % 2 || into < 3)) Scenes.draw(x.v.scene, cs[k], x.v.poster + (calm.matches ? 0 : s - x.from)); });
+      $('time', box).textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    const ac = new AbortController(), o = { signal: ac.signal, capture: true };
+    const leave = e => { if (e) { e.preventDefault(); e.stopPropagation(); } ac.abort(); cancelAnimationFrame(raf); box.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (back && back.focus) back.focus({ preventScroll: true }); last = Date.now(); };
+    addEventListener('keydown', leave, o); addEventListener('click', leave, o); addEventListener('hashchange', () => leave(), o);
+    addEventListener('pointermove', e => { if (performance.now() - began < 1500) return; origin ||= [e.clientX, e.clientY]; if (Math.hypot(e.clientX - origin[0], e.clientY - origin[1]) > 25) leave(); }, o);
+  }
+  $('#idleBtn').onclick = e => { e.stopPropagation(); idle(); document.documentElement.requestFullscreen?.().catch(() => {}); };
+  for (const ev of ['pointermove', 'keydown', 'pointerdown', 'scroll', 'wheel']) addEventListener(ev, () => last = Date.now(), { passive: true });
+  setInterval(() => { if (S.autoIdle && !document.hidden && !dlg.open && !/^#\/(watch|upload|edit)/.test(location.hash) && Date.now() - last > 180000) idle(); }, 5000);
+
+  /* ---------- routing ---------- */
+  function route(first) {
+    cleanup.splice(0).forEach(f => f()); if (dlg.open) dlg.close();
+    let parts; try { parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent); } catch (e) { parts = ['?']; }
+    const [a, b, c] = parts; document.title = 'Idle Tube'; if (a !== 'search') $('.search input').value = '';
+    if (!a) pages.home();
+    else if (a === 'library' && b) pages.list(b, c);
+    else if (['search', 'channel', 'watch', 'edit'].includes(a) && b) pages[a](b);
+    else if (['following', 'library', 'upload'].includes(a)) pages[a]();
+    else pages.missing();
+    sideChannels(); document.body.classList.toggle('watching', a === 'watch');
+    document.querySelectorAll('nav a').forEach(n => { if (n.getAttribute('href') === (location.hash || '#/')) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); });
+    if (first !== true) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
+  }
+  $('.search').onsubmit = e => { e.preventDefault(); const q = e.target.q.value.trim(); if (q) location.hash = `#/search/${enc(q)}`; };
+  $('.skip').onclick = e => { e.preventDefault(); main.focus(); };
+  addEventListener('hashchange', route); addEventListener('pagehide', () => Store.save());
+
+  const colours = () => { if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme; };
+  const wideMenu = () => { document.body.classList.toggle('mini', !!S.mini); $('#menuBtn').setAttribute('aria-pressed', !!S.mini); };
+  const redraw = () => { load(); colours(); wideMenu(); route(true); };
+
+  (async () => {
+    try { uploads = await Store.uploads(); } catch (e) { console.warn('Uploads unavailable in this browser', e); }
+    /* Wait briefly to learn who is signed in, so the page doesn't flash someone else's library. */
+    await Promise.race([Account.ready, new Promise(r => setTimeout(r, 2500))]);
+    redraw();
+    Account.onchange = redraw;
+    /* New data arrived from another device. Leave the player and forms alone. */
+    Account.onsync = () => { if (/^#\/(watch|upload|edit)/.test(location.hash)) { load(); sideChannels(); } else redraw(); };
+  })();
+})();
