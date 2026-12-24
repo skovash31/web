@@ -120,10 +120,29 @@ button{cursor:pointer;border:0;background:none;padding:0}
   #run button{padding:0 7px}
   #top{gap:12px;padding:0 12px}
 }
+/* ---------- loading screen ---------- */
+#boot{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:var(--blue);color:var(--ink);transition:opacity .45s ease,visibility .45s;cursor:pointer}
+#boot.done{opacity:0;visibility:hidden}
+#boot .logo{width:112px;height:112px;animation:bob 1.6s ease-in-out infinite}
+#boot .logo svg{width:100%;height:100%;display:block}
+@keyframes bob{50%{transform:translateY(-8px)}}
+#boot h1{margin:0;font-size:34px;font-weight:700;letter-spacing:.06em}
+#boot .track{width:min(260px,70vw);height:12px;border-radius:8px;background:var(--white);padding:2px}
+#boot .fill{display:block;height:100%;width:0;border-radius:6px;background:var(--yellow);transition:width .25s ease-out}
+#boot p{margin:0;min-height:1.45em;font-size:14px;font-weight:600;color:var(--mute)}
+#boot small{position:absolute;bottom:20px;font-size:12.5px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){#boot .logo{animation:none}}
 .still *,.still *::before,.still *::after{animation:none!important;transition:none!important}
 </style>
 </head>
 <body>
+<div id="boot" role="status" aria-label="Loading IDLE OS">
+  <span class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="16" fill="#ffffff" stroke="#fffc00" stroke-width="4"/><path d="M18 22L23 13L28 22M36 22L41 13L46 22" fill="#03aefe"/><circle cx="32" cy="36" r="16" fill="#03aefe"/><circle cx="26" cy="34" r="2.6" fill="#07293b"/><circle cx="38" cy="34" r="2.6" fill="#07293b"/><path d="M29 41Q32 44 35 41" fill="none" stroke="#fffc00" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+  <h1>IDLE OS</h1>
+  <span class="track"><i class="fill"></i></span>
+  <p id="bootMsg">Starting up</p>
+  <small>Click to skip</small>
+</div>
 <div id="os">
   <div id="wall">
     <canvas id="stars" aria-hidden="true"></canvas>
@@ -191,6 +210,7 @@ let ui = 1;
 function fit() {
   ui = innerWidth <= 640 ? 1 : clamp(Math.min(innerWidth / 1100, innerHeight / 640), .85, 2);
   $("#os").style.zoom = ui;
+  const boot = $("#boot"); if (boot) boot.style.zoom = ui;
 }
 fit();
 const area = () => ({ w: innerWidth / ui, h: innerHeight / ui - 46 });
@@ -395,6 +415,32 @@ function needsLink(body, win) {
 }
 
 apply();
+
+/* ---------- loading screen (once per visit) ---------- */
+(() => {
+  const boot = $("#boot"), fill = $(".fill", boot), msg = $("#bootMsg");
+  let seen = false;
+  try { seen = sessionStorage.getItem("idleos.booted") === "1"; sessionStorage.setItem("idleos.booted", "1"); } catch {}
+  if (seen) { boot.remove(); return; }
+  const lines = ["Starting up", "Waking up the cat", "Counting the stars", "Loading Bird Quest X", "Loading Cat Inc", "Almost there"];
+  const start = performance.now(), least = set.motion ? 1800 : 500;
+  let pct = 0, loaded = document.readyState === "complete", over = false;
+  addEventListener("load", () => { loaded = true; });
+  const finish = () => {
+    if (over) return; over = true;
+    clearInterval(timer); fill.style.width = "100%"; msg.textContent = "Ready";
+    setTimeout(() => { boot.classList.add("done"); setTimeout(() => boot.remove(), 500); }, set.motion ? 250 : 0);
+  };
+  const timer = setInterval(() => {
+    const t = performance.now() - start;
+    pct = Math.min(loaded ? 100 : 90, pct + (loaded ? 9 : Math.max(1, (90 - pct) * .08)));
+    fill.style.width = pct + "%";
+    msg.textContent = lines[Math.min(lines.length - 1, Math.floor(pct / 100 * lines.length))];
+    if ((loaded && pct >= 100 && t >= least) || t > 8000) finish();
+  }, 90);
+  boot.addEventListener("click", finish);
+  addEventListener("keydown", e => { if (!over && (e.key === "Escape" || e.key === "Enter" || e.key === " ")) finish(); });
+})();
 })();
 </script>
 </body>
