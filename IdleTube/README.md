@@ -10,7 +10,9 @@ Syncing needs the `idleTube` rule from `BirdQuestX/accounts/firebase-database.ru
 ## Videos
 Signed-in people can share videos with everyone. Files go to a free Supabase project and the list goes in the Firebase database (`js/cloud.js`). Limits: 50 MB per video, 5 videos per account. If sharing is unavailable, a video can be kept on the device instead.
 
-Anyone signed in can report a video. The Owner and CoOwners see reports under Account > Reported videos and can remove any video.
+Signed-in people can comment on shared videos (up to 20 comments each per video, 500 characters each). Comments are public. The person who wrote a comment, the video's uploader and staff can delete it.
+
+Anyone signed in can report a video or a comment. The Owner and CoOwners see them under Account > Reports and can remove any video or comment.
 
 Setup:
 1. Create a free Supabase project.

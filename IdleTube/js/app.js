@@ -3,7 +3,7 @@
   const S = Store.data, main = document.getElementById('main'), dlg = document.getElementById('dlg'), $ = (q, r = document) => r.querySelector(q);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const enc = encodeURIComponent, time = Player.time;
-  let videos = [], uploads = [], cleanup = [], topic = '', keepWide = false, waiting = false;
+  let videos = [], uploads = [], cleanup = [], topic = '', keepWide = false, waiting = false, drawComments = null;
 
   function load() {
     const site = (window.IDLE_VIDEOS || []).filter(v => v && v.id && v.src).map(v => ({ channel: 'Idle Tube', title: v.id, topic: 'Videos', ...v }));
@@ -112,7 +112,8 @@
           <div class="row"><button class="btn" id="like"></button><button class="btn" id="saveTo">Save</button>${v.blob ? `<a class="btn sun" href="#/edit/${enc(id)}">Share with everyone</a>` : '<button class="btn" id="share">Copy link</button>'}${v.mine ? `<a class="btn" href="#/edit/${enc(id)}">Edit</a>` : ''}${v.cloud && !v.mine ? '<button class="btn" id="report">Report</button>' : ''}${v.cloud && !v.mine && Account.staff ? '<button class="btn bad" id="remove">Remove</button>' : ''}</div></div>
           ${v.blob ? '<p class="meta">Only on this device. Nobody else can see it yet.</p>' : v.added ? `<p class="meta">${new Date(v.added).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</p>` : ''}
           <p class="desc">${esc(v.desc) || '<span class="meta">No description.</span>'}</p>
-          <section class="comments"><h2>Notes</h2><p class="meta">Notes are private. Only you can see them.</p><form><input name="c" maxlength="1000" required placeholder="Add a note" aria-label="Add a note" autocomplete="off"><button class="btn sun">Add</button></form><ul></ul></section></div>
+          ${v.cloud ? `<section class="comments" id="talk"><h2>Comments</h2>${Account.user ? `<p class="meta">Everyone can see comments. Don’t share private information.</p><form><input name="c" maxlength="500" required placeholder="Add a comment" aria-label="Add a comment" autocomplete="off"><button class="btn sun">Post</button></form><p class="err" role="alert"></p>` : '<p><button class="btn" id="talkIn">Sign in to comment</button></p>'}<ul><li class="meta">Loading comments…</li></ul></section>` : ''}
+          <details class="comments" id="notes" ${v.cloud && !(S.comments[id] || []).length ? '' : 'open'}><summary><h2>Notes</h2></summary><p class="meta">Notes are private. Only you can see them.</p><form><input name="c" maxlength="1000" required placeholder="Add a note" aria-label="Add a note" autocomplete="off"><button class="btn sun">Add</button></form><ul></ul></details></div>
         <aside class="side" ${next.length ? "" : "hidden"}><div class="row between"><h2>Up next</h2><label class="check"><input type="checkbox" id="auto" ${S.autoplay ? 'checked' : ''}> Autoplay</label></div><ul class="next">${next.map(x => `<li>${card(x)}</li>`).join('')}</ul></aside></div>`;
       wireFollow();
       const like = () => { const y = S.likes.includes(id), b = $('#like'); b.textContent = y ? 'Liked' : 'Like'; b.setAttribute('aria-pressed', y); };
@@ -124,11 +125,12 @@
       if ($('#remove')) $('#remove').onclick = () => removeVideo(v, () => { load(); location.hash = '#/'; });
       const notes = () => {
         const c = S.comments[id] || [];
-        $('.comments ul').innerHTML = c.map((x, n) => `<li><p>${esc(x.text)}</p><p class="meta">${new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} · <button class="link" data-n="${n}">Delete</button></p></li>`).join('');
+        $('#notes ul').innerHTML = c.map((x, n) => `<li><p>${esc(x.text)}</p><p class="meta">${new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} · <button class="link" data-n="${n}">Delete</button></p></li>`).join('');
         main.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { c.splice(+b.dataset.n, 1); Store.save(); notes(); });
       };
       notes();
-      $('.comments form').onsubmit = e => { e.preventDefault(); const f = e.target.c, text = f.value.trim(); if (!text) return; (S.comments[id] ||= []).unshift({ text, at: Date.now() }); Store.save(); f.value = ''; notes(); };
+      if (v.cloud) talk(v);
+      $('#notes form').onsubmit = e => { e.preventDefault(); const f = e.target.c, text = f.value.trim(); if (!text) return; (S.comments[id] ||= []).unshift({ text, at: Date.now() }); Store.save(); f.value = ''; notes(); };
 
       let url; if (v.blob) url = URL.createObjectURL(v.blob);
       const p = Player.create($('.playerhost'), { ...v, url }, {
@@ -168,13 +170,15 @@
 
     async reports() {
       if (!Account.staff) return pages.missing();
-      const here = location.hash; main.innerHTML = '<div class="head"><h1>Reported videos</h1></div><p class="meta">Loading…</p>';
-      let all; try { all = await Cloud.reports(); await Promise.all(Object.keys(all).filter(id => !find(id)).map(Cloud.fetch)); } catch (e) { console.warn(e); if (location.hash === here) $('.meta').textContent = 'Reports could not be loaded.'; return; }
+      const here = location.hash; main.innerHTML = '<div class="head"><h1>Reports</h1></div><p class="meta">Loading…</p>';
+      let all, said; try { [all, said] = await Promise.all([Cloud.reports(), Cloud.commentReports()]); await Promise.all(Object.keys(all).filter(id => !find(id)).map(Cloud.fetch)); } catch (e) { console.warn(e); if (location.hash === here) $('.meta').textContent = 'Reports could not be loaded.'; return; }
       if (location.hash !== here) return; load();
       const rows = Object.entries(all).map(([id, r]) => ({ v: find(id), id, r: Object.values(r) })).sort((a, b) => b.r.length - a.r.length);
       rows.filter(x => !x.v).forEach(x => Cloud.dismiss(x.id).catch(() => {}));
       const list = rows.filter(x => x.v);
-      main.innerHTML = `<div class="head"><h1>Reported videos</h1></div>${list.length ? `<div class="grid">${list.map(({ v, r }) => `<div>${card(v)}<p>${r.length} report${r.length === 1 ? '' : 's'}: ${esc([...new Set(r.map(x => x.reason))].join(', '))}</p><div class="row" style="margin-top:8px"><button class="btn bad" data-rm="${esc(v.id)}">Remove video</button><button class="btn" data-ok="${esc(v.id)}">Keep video</button></div></div>`).join('')}</div>` : empty('No reports', 'Videos people report will show up here.')}`;
+      main.innerHTML = `<div class="head"><h1>Reports</h1></div>${said.length ? `<section class="section comments"><h2>Comments</h2><ul>${said.map((c, n) => `<li><p class="meta"><b>${esc(c.name)}</b> · <a href="#/watch/${enc(c.video)}">See the video</a></p><p>${esc(c.text)}</p><p class="meta">${c.reasons.length} report${c.reasons.length === 1 ? '' : 's'}: ${esc([...new Set(c.reasons)].join(', '))}</p><div class="row" style="margin-top:8px"><button class="btn bad" data-crm="${n}">Delete comment</button><button class="btn" data-cok="${n}">Keep comment</button></div></li>`).join('')}</ul></section>${list.length ? '<h2>Videos</h2>' : ''}` : ''}${list.length ? `<div class="grid">${list.map(({ v, r }) => `<div>${card(v)}<p>${r.length} report${r.length === 1 ? '' : 's'}: ${esc([...new Set(r.map(x => x.reason))].join(', '))}</p><div class="row" style="margin-top:8px"><button class="btn bad" data-rm="${esc(v.id)}">Remove video</button><button class="btn" data-ok="${esc(v.id)}">Keep video</button></div></div>`).join('')}</div>` : said.length ? '' : empty('No reports', 'Videos and comments people report will show up here.')}`;
+      const settle = (q, job) => main.querySelectorAll(`[data-${q}]`).forEach(b => b.onclick = async () => { const c = said[b.dataset[q]]; b.disabled = true; try { await job(c); await Cloud.dismissComment(c.video, c.id); route(); } catch (e) { console.warn(e); b.disabled = false; toast('That did not work. Try again.'); } });
+      settle('crm', c => Cloud.uncomment(c.video, c.id)); settle('cok', () => {});
       main.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => removeVideo(find(b.dataset.rm), async () => { await Cloud.dismiss(b.dataset.rm).catch(() => {}); route(); }));
       main.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => { try { await Cloud.dismiss(b.dataset.ok); route(); } catch (e) { toast('That did not work. Try again.'); } });
     },
@@ -264,12 +268,32 @@
     };
     show();
   }
-  function reportDialog(v) {
-    if (!Account.user) { toast('Sign in to report a video'); return Account.show(); }
-    open(`<h2>Report this video</h2><form>${['Not OK for kids', 'Bullying or hate', 'Someone else’s video', 'Private information', 'Spam or a scam', 'Something else'].map((r, n) => `<label class="check"><input type="radio" name="r" value="${r}" ${n ? '' : 'checked'}> ${r}</label>`).join('')}<p class="err" role="alert"></p><div class="row"><button class="btn sun">Send report</button><button type="button" class="btn" data-close>Cancel</button></div></form>`);
+  /* Public comments under a shared video. */
+  function talk(v) {
+    const box = $('#talk'), ul = $('ul', box), form = $('form', box); let list = null;
+    const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    const draw = drawComments = () => {
+      if (!list) return;
+      $('h2', box).textContent = list.length ? `Comments (${list.length === 200 ? 'latest 200' : list.length})` : 'Comments';
+      ul.innerHTML = list.length ? list.map((c, n) => `<li class="said">${avatar(c.name)}<div><p class="meta"><b>${esc(c.name)}</b>${c.uid === v.uid ? ' · Uploader' : ''} · ${when(c.at)}</p><p>${esc(c.text)}</p><p class="row">${c.uid === Account.uid || v.mine || Account.staff ? `<button class="link" data-del="${n}">Delete</button>` : ''}${c.uid !== Account.uid ? `<button class="link" data-rep="${n}">Report</button>` : ''}</p></div></li>`).join('') : '<li class="meta">No comments yet.</li>';
+      ul.querySelectorAll('[data-del]').forEach(b => { const c = list[b.dataset.del]; b.onclick = () => ask('Delete this comment?', `“${c.text.length > 120 ? c.text.slice(0, 120) + '…' : c.text}” by ${c.name} will be deleted for everyone.`, 'Delete comment', async () => { try { await Cloud.uncomment(v.id, c.id); toast('Comment deleted'); } catch (x) { console.warn(x); toast('The comment could not be deleted'); } }); });
+      ul.querySelectorAll('[data-rep]').forEach(b => { const c = list[b.dataset.rep]; b.onclick = () => reportDialog(v, c); });
+    };
+    cleanup.push(Cloud.comments(v.id, l => { list = l; draw(); }, () => { list = null; ul.innerHTML = '<li class="meta">Comments could not be loaded.</li>'; }), () => { drawComments = null; });
+    if ($('#talkIn')) $('#talkIn').onclick = () => Account.show();
+    if (form) form.onsubmit = async e => {
+      e.preventDefault(); const text = form.c.value.trim(), b = $('button', form), err = $('.err', box); if (!text || b.disabled) return;
+      b.disabled = true; err.textContent = '';
+      try { await Cloud.comment(v.id, text); form.c.value = ''; } catch (x) { console.warn(x); err.textContent = x.friendly ? x.message : 'Your comment could not be posted. Try again.'; }
+      b.disabled = false;
+    };
+  }
+  function reportDialog(v, c) {
+    if (!Account.user) { toast(`Sign in to report a ${c ? 'comment' : 'video'}`); return Account.show(); }
+    open(`<h2>Report this ${c ? 'comment' : 'video'}</h2><form>${['Not OK for kids', 'Bullying or hate', ...(c ? [] : ['Someone else’s video']), 'Private information', 'Spam or a scam', 'Something else'].map((r, n) => `<label class="check"><input type="radio" name="r" value="${r}" ${n ? '' : 'checked'}> ${r}</label>`).join('')}<p class="err" role="alert"></p><div class="row"><button class="btn sun">Send report</button><button type="button" class="btn" data-close>Cancel</button></div></form>`);
     $('form', dlg).onsubmit = async e => {
       e.preventDefault(); const b = $('.sun', dlg); b.disabled = true;
-      try { await Cloud.report(v.id, e.target.r.value); dlg.close(); toast('Report sent. Thank you.'); } catch (x) { console.warn(x); b.disabled = false; $('.err', dlg).textContent = 'The report could not be sent. Try again.'; }
+      try { await (c ? Cloud.reportComment(v.id, c, e.target.r.value) : Cloud.report(v.id, e.target.r.value)); dlg.close(); toast('Report sent. Thank you.'); } catch (x) { console.warn(x); b.disabled = false; $('.err', dlg).textContent = 'The report could not be sent. Try again.'; }
     };
   }
   function removeVideo(v, after) {
@@ -309,6 +333,6 @@
     redraw();
     Account.onchange = () => { Cloud.follow(); redraw(); };
     /* New data arrived from another device. Leave the player and forms alone. */
-    Account.onsync = Cloud.onchange = () => { if (dlg.open || (/^#\/(watch|upload|edit|reports)/.test(location.hash) && !waiting)) { load(); sideChannels(); } else redraw(); };
+    Account.onsync = Cloud.onchange = () => { if (dlg.open || (/^#\/(watch|upload|edit|reports)/.test(location.hash) && !waiting)) { load(); sideChannels(); if (drawComments) drawComments(); } else redraw(); };
   })();
 })();

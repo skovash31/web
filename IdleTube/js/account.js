@@ -99,9 +99,9 @@
   }
   function signedIn() {
     dlg.innerHTML = `<h2>Account</h2><div class="row">${face()}<div><b>${esc(A.name)}</b><p class="meta">${esc(A.user.email)}</p></div></div>
-      <p class="meta" style="margin-top:16px">${sync === 'on' ? 'Your likes, lists, follows, notes and history are synced to your account.' : 'Your library is saved in this browser. Syncing is not available right now.'} Videos you upload are public.</p>
+      <p class="meta" style="margin-top:16px">${sync === 'on' ? 'Your likes, lists, follows, notes and history are synced to your account.' : 'Your library is saved in this browser. Syncing is not available right now.'} Videos and comments you post are public.</p>
       <p class="meta" style="margin-top:8px">You can change your name and picture in Bird Quest X.</p><p class="err" role="alert"></p>
-      <div class="row"><a class="btn" href="#/channel/${encodeURIComponent(A.name)}">Your channel</a>${A.staff ? '<a class="btn" href="#/reports">Reported videos</a>' : ''}<button class="btn" data-out>Sign out of the whole site</button><button class="btn sun" data-close>Done</button></div>`;
+      <div class="row"><a class="btn" href="#/channel/${encodeURIComponent(A.name)}">Your channel</a>${A.staff ? '<a class="btn" href="#/reports">Reports</a>' : ''}<button class="btn" data-out>Sign out of the whole site</button><button class="btn sun" data-close>Done</button></div>`;
     if (!dlg.open) dlg.showModal();
     dlg.querySelectorAll('a').forEach(a => a.onclick = () => dlg.close());
     dlg.querySelector('[data-out]').onclick = () => run(async () => {

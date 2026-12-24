@@ -96,6 +96,8 @@ dialog .btn:not(.sun, [aria-pressed=true]) { background: var(--bg); } dialog .bt
 .avatar.big { width: 128px; height: 74px; font-size: 1.900rem; }
 .desc { max-width: 70ch; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 30px; }
 .comments form { display: flex; gap: 8px; margin: 12px 0 20px; } .comments li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+summary { cursor: pointer; } summary h2 { display: inline; } details.comments { margin-top: 28px; } .comments .err:empty { display: none; }
+.said { display: flex; gap: 12px; } .said > div { min-width: 0; } .said .row.row { margin: 4px 0 0; gap: 14px; } .said b { color: var(--ink); }
 .comments ul, .next { list-style: none; margin: 0; padding: 0; } .link { border: 0; background: none; padding: 0; color: var(--soft); text-decoration: underline; font-size: .9rem; }
 .next li { display: grid; grid-template-columns: 142px minmax(0, 1fr); gap: 12px; margin-bottom: 14px; } .next .thumb { border-radius: 14px; }
 .next .card { display: contents; } .next h3 { margin: 0 0 3px; font-size: .98rem; } .next .len { right: 7px !important; bottom: 7px; font-size: .75rem; }
