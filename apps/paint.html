@@ -69,6 +69,14 @@ button,select,input{font:inherit;color:inherit}
   #palette button{width:14px;height:14px}
   #bottom small{display:none}
 }
+/* fingers need bigger colours */
+@media (max-width:520px) and (pointer:coarse){
+  #palette{grid-template-columns:repeat(7,24px);grid-template-rows:repeat(4,24px);gap:2px}
+  #palette button{width:24px;height:24px}
+  #current{width:44px;height:44px}
+  #current i{width:22px;height:22px}
+  #custom{width:44px;height:44px}
+}
 </style>
 </head>
 <body>
@@ -101,10 +109,10 @@ button,select,input{font:inherit;color:inherit}
 </div>
 
 <div id="bottom">
-  <div id="current" class="sunken" title="Left click a colour for the main colour, right click for the second colour"><i class="fg"></i><i class="bg"></i></div>
+  <div id="current" class="sunken" role="button" tabindex="0" title="Click to swap the main and second colours"><i class="fg"></i><i class="bg"></i></div>
   <div id="palette"></div>
   <input id="custom" type="color" value="#000000" title="Pick any colour">
-  <small>Left click: main colour · Right click: second colour</small>
+  <small id="palhelp">Left click: main colour · Right click: second colour · Click the box to swap</small>
 </div>
 
 <div id="status">
@@ -143,7 +151,7 @@ for (const [id, t] of Object.entries(TOOLS)) {
   const b = document.createElement("button");
   b.className = "tool raised"; b.dataset.tool = id; b.title = t.name; b.innerHTML = t.svg;
   b.setAttribute("aria-label", t.name);
-  b.onclick = () => pickTool(id);
+  b.onclick = () => { pickTool(id); hint(t.name + ": " + t.tip); };
   b.onmouseenter = () => hint(t.name + ": " + t.tip);
   grid.append(b);
 }
@@ -193,6 +201,14 @@ function setColor(which, c) {
   $("#current .bg").style.background = state.bg;
 }
 setColor("fg", state.fg);
+// Tap the colour box to swap main and second colours (the only way on phones, which have no right click)
+const swapColors = () => { const f = state.fg; setColor("fg", state.bg); setColor("bg", f); };
+$("#current").onclick = swapColors;
+$("#current").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); swapColors(); } };
+if (matchMedia("(pointer:coarse)").matches) {
+  $("#palhelp").textContent = "Tap: main colour · Tap the box to swap";
+  $("#hint").textContent = "Tap a tool to use it.";
+}
 
 /* ---------- picture, undo, saving ---------- */
 let undo = [], redo = [];
