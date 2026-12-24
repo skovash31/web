@@ -81,7 +81,16 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 #cell::after{content:"";position:absolute;right:-4px;top:2.5px;width:2px;height:4px;border-radius:0 2px 2px 0;background:var(--ink)}
 #cell i{display:block;height:100%;border-radius:1.5px;background:var(--yellow)}
 
-#icons{position:absolute;left:12px;top:14px;bottom:calc(var(--bar) + 14px);display:flex;flex-flow:column wrap;align-content:flex-start;gap:6px}
+#icons{position:absolute;left:12px;top:14px;right:12px;bottom:calc(var(--bar) + 14px)}
+#icons .ico{position:absolute;touch-action:none}
+#icons .ico.drag{z-index:5;opacity:.85;transition:none;cursor:grabbing}
+#icons .ico.drag .tile{transform:scale(1.06)}
+#ctx{position:absolute;z-index:9600;min-width:180px;padding:5px;background:var(--white);border:2px solid var(--yellow);border-radius:12px;box-shadow:0 14px 40px #07293b55;display:flex;flex-direction:column}
+#ctx button{padding:7px 12px;border-radius:7px;text-align:left;font-size:14px;color:var(--ink)}
+#ctx button:hover,#ctx button:focus-visible{background:var(--line);outline:0}
+#ctx hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+#run button.open::after{content:"";position:absolute;left:50%;bottom:2px;width:14px;height:3px;margin-left:-7px;border-radius:2px;background:var(--ink);opacity:.55}
+#run button.on::after{opacity:1;width:20px;margin-left:-10px}
 .ico{width:calc(var(--icon) + 34px);padding:9px 4px 8px;border-radius:14px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13.5px;font-weight:600;line-height:1.2;transition:background .15s}
 .ico:hover{background:#ffffff55}
 .ico .tile{transition:transform .18s cubic-bezier(.2,1.6,.5,1)}
@@ -249,7 +258,6 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
   <div id="task">
     <input id="q" type="text" placeholder="Search" aria-label="Search apps and the web" autocomplete="off" spellcheck="false">
     <button data-open="about">About</button>
-    <button data-open="paint">Paint</button>
     <div id="run"></div>
     <button data-open="settings">Settings</button>
   </div>
@@ -257,12 +265,10 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 
 <script>
 /* =====================================================================
-   YOUR GAMES
-   Put a link in `url` to open your real game inside its window,
-   e.g. birdquest: "main menu/birdquest.html"
-   Until then the window says the game needs to be linked.
+   Games and apps (Bird Quest X, Cat Inc, Paint...) live in STORE_APPS
+   below. Add a new one there and it shows up in the App Store.
    ===================================================================== */
-const GAME_LINKS = { paint: "apps/paint.html", birdquest: "BirdQuestX/index.html", catinc: "https://extra.thatoneidlecat.shop/horror%20game/" };
+const GAME_LINKS = {}; // filled in from STORE_APPS below
 
 /* =====================================================================
    APP STORE
@@ -272,12 +278,17 @@ const GAME_LINKS = { paint: "apps/paint.html", birdquest: "BirdQuestX/index.html
    - id: short, lowercase, no spaces (must be different from every other app)
    - url: the page that opens in the app's window
    - emoji (or image: "path/to/icon.png") is the app's icon
+   - auto: true installs it for everyone on their first visit
+     (they can still remove it)
    - only: ["email", ...] shows the app just to those signed-in accounts
      (Google accounts, or email accounts with a verified email)
      Note: this only hides the app. The page itself is still a normal
      page on the site, so don't put real secrets in it.
    ===================================================================== */
 const STORE_APPS = [
+  { id: "birdquest", name: "Bird Quest X", info: "Game", url: "BirdQuestX/index.html", art: "birdquest", w: 720, h: 470, auto: true },
+  { id: "catinc", name: "Cat Inc", info: "Game", url: "https://extra.thatoneidlecat.shop/horror%20game/", art: "catinc", w: 680, h: 470, auto: true },
+  { id: "paint", name: "Paint", info: "Draw pictures", url: "apps/paint.html", art: "paint", w: 820, h: 560 },
   { id: "secret", name: "Secret App", info: "Shh...", url: "extra/Secret/index.html", emoji: "🔒", w: 900, h: 560,
     only: ["gabrielkovash7@gmail.com", "jrf14@gmail.com", "gabriel@thatoneidlecat.shop"] },
 ];
@@ -317,10 +328,7 @@ const ICON = {
 
 /* ---------- apps ---------- */
 const APPS = {
-  birdquest: { name: "Bird Quest X", info: "Game", w: 720, h: 470, desk: true, mount: needsLink },
-  catinc:    { name: "Cat Inc", info: "Game", w: 680, h: 470, desk: true, mount: needsLink },
   account:   { name: "Account", info: "Sign in, sign up or log out", w: 400, h: 560, mount: accountApp },
-  paint:     { name: "Paint", info: "Draw pictures", w: 820, h: 560, desk: true, mount: needsLink },
   store:     { name: "App Store", info: "Get more apps", w: 560, h: 460, desk: true, mount: storeApp },
   settings:  { name: "Settings", info: "Theme, background, stars, clock and icons", w: 470, h: 440, mount: settingsApp },
   about:     { name: "About", info: "What this is", w: 390, h: 330, mount: aboutApp }
@@ -344,6 +352,7 @@ const area = () => ({ w: innerWidth / ui, h: innerHeight / ui - 46 });
 const glyph = d => `<svg class="g" viewBox="0 0 14 14" aria-hidden="true"><path d="${d}"/></svg>`;
 
 function openApp(id) {
+  if (!APPS[id]) return;
   const old = wins.get(id);
   if (old) { focusWin(old); return; }
   const app = APPS[id], a = area(), node = el("section", "win");
@@ -442,31 +451,151 @@ function nextWin() {
 }
 function minimize(win) { if (document.fullscreenElement === win.node) document.exitFullscreen().catch(() => {}); win.min = true; win.node.hidden = true; win.app?.pause?.(); if (active === win) nextWin(); else drawRun(); }
 function closeWin(win) { win.app?.destroy?.(); win.node.remove(); wins.delete(win.id); if (active === win) { active = null; nextWin(); } drawRun(); }
+/* pinned apps stay on the taskbar; open windows show after them */
+function getPins() {
+  try { const v = JSON.parse(localStorage.getItem("idleos.pins")); if (Array.isArray(v)) return v; } catch {}
+  return ["birdquest"];
+}
+function setPins(list) { try { localStorage.setItem("idleos.pins", JSON.stringify(list)); } catch {} drawRun(); }
+const isPinned = id => getPins().includes(id);
+function togglePin(id) { setPins(isPinned(id) ? getPins().filter(x => x !== id) : getPins().concat(id)); }
 function drawRun() {
-  $("#run").replaceChildren(...[...wins.values()].map(win => {
-    const b = el("button", (win === active ? "on" : "") + (win.min ? " min" : ""), ICON[win.id] + `<span>${APPS[win.id].name}</span>`);
-    b.setAttribute("aria-label", APPS[win.id].name + (win.min ? ", minimized" : ""));
-    b.onclick = () => win === active ? minimize(win) : focusWin(win);
+  const pinned = getPins().filter(id => APPS[id]);
+  const ids = [...pinned, ...[...wins.keys()].filter(id => !pinned.includes(id))];
+  $("#run").replaceChildren(...ids.map(id => {
+    const win = wins.get(id);
+    const cls = [win ? "open" : "", win && win === active ? "on" : "", win && win.min ? "min" : "", pinned.includes(id) ? "pinned" : ""].join(" ").trim();
+    const b = el("button", cls, ICON[id] + "<span></span>");
+    b.lastChild.textContent = APPS[id].name;
+    b.setAttribute("aria-label", APPS[id].name + (win ? (win.min ? ", minimized" : ", open") : ", pinned"));
+    b.onclick = () => { if (b.dataset.skip) { delete b.dataset.skip; return; } !win ? openApp(id) : win === active ? minimize(win) : focusWin(win); };
+    menuOn(b, () => appMenu(id));
     return b;
   }));
 }
 addEventListener("resize", () => {
   fit();
+  layoutIcons(); hideMenu();
   const a = area();
   wins.forEach(w => { w.w = Math.min(w.w, a.w); w.h = Math.min(w.h, a.h); w.x = clamp(w.x, 80 - w.w, a.w - 80); w.y = clamp(w.y, 0, Math.max(0, a.h - 42)); place(w); });
   drawStars();
 });
 
 /* ---------- desktop icons + taskbar ---------- */
+/* ---------- desktop: icons sit on a grid and can be dragged around ---------- */
+const GAP = 6;
+let cell = { w: 100, h: 100, cols: 1, rows: 1 };
+function getDesk() { try { return JSON.parse(localStorage.getItem("idleos.desk")) || {}; } catch { return {}; } }
+function setDesk(d) { try { localStorage.setItem("idleos.desk", JSON.stringify(d)); } catch {} }
 function drawIcons() {
-  $("#icons").replaceChildren(...Object.keys(APPS).filter(id => APPS[id].desk).map(id => {
+  const box = $("#icons");
+  const ids = Object.keys(APPS).filter(id => APPS[id].desk).sort((a, b) => (a === "store") - (b === "store")); // App Store last
+  box.replaceChildren(...ids.map(id => {
     const b = el("button", "ico", ICON[id] + "<span></span>");
     b.lastChild.textContent = APPS[id].name;
-    b.onclick = () => openApp(id);
+    b.dataset.id = id;
+    b.onclick = () => { if (b.dataset.skip) { delete b.dataset.skip; return; } openApp(id); };
+    dragIcon(b);
+    menuOn(b, () => appMenu(id));
     return b;
   }));
+  layoutIcons();
+}
+// Put every icon in its saved spot, or the first free one
+function layoutIcons() {
+  const box = $("#icons"), icons = [...box.children];
+  if (!icons.length) return;
+  const iw = icons[0].offsetWidth, ih = Math.max(...icons.map(i => i.offsetHeight));
+  cell = { w: iw + GAP, h: ih + GAP, cols: Math.max(1, Math.floor((box.clientWidth + GAP) / (iw + GAP))), rows: Math.max(1, Math.floor((box.clientHeight + GAP) / (ih + GAP))) };
+  const saved = getDesk(), taken = new Set(), spot = {};
+  const fits = ([c, r]) => Number.isInteger(c) && Number.isInteger(r) && c >= 0 && r >= 0 && c < cell.cols && r < cell.rows;
+  for (const i of icons) { const p = saved[i.dataset.id]; if (p && fits(p) && !taken.has(p + "")) { spot[i.dataset.id] = p; taken.add(p + ""); } }
+  for (const i of icons) {
+    if (spot[i.dataset.id]) continue;
+    outer: for (let c = 0; c < cell.cols; c++) for (let r = 0; r < cell.rows; r++) if (!taken.has([c, r] + "")) { spot[i.dataset.id] = [c, r]; taken.add([c, r] + ""); break outer; }
+    spot[i.dataset.id] ||= [0, 0];
+  }
+  for (const i of icons) { const [c, r] = spot[i.dataset.id]; i.style.left = c * cell.w + "px"; i.style.top = r * cell.h + "px"; i.dataset.cell = c + "," + r; }
+}
+function dragIcon(b) {
+  b.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    const sx = e.clientX, sy = e.clientY, left = b.offsetLeft, top = b.offsetTop;
+    let moved = false;
+    b.setPointerCapture(e.pointerId); // keep getting moves even if the pointer outruns the icon
+    const mv = ev => {
+      const dx = (ev.clientX - sx) / ui, dy = (ev.clientY - sy) / ui;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved) { moved = true; b.classList.add("drag"); }
+      b.style.left = left + dx + "px"; b.style.top = top + dy + "px";
+    };
+    const up = () => {
+      b.removeEventListener("pointermove", mv); b.removeEventListener("pointerup", up); b.removeEventListener("pointercancel", up);
+      if (!moved) return;
+      b.classList.remove("drag"); b.dataset.skip = 1; setTimeout(() => delete b.dataset.skip, 0);
+      const c = clamp(Math.round(b.offsetLeft / cell.w), 0, cell.cols - 1), r = clamp(Math.round(b.offsetTop / cell.h), 0, cell.rows - 1);
+      const desk = {};
+      for (const i of $("#icons").children) desk[i.dataset.id] = i.dataset.cell.split(",").map(Number);
+      const from = desk[b.dataset.id], other = Object.keys(desk).find(id => id !== b.dataset.id && desk[id][0] === c && desk[id][1] === r);
+      if (other) desk[other] = from; // dropped on another icon: swap them
+      desk[b.dataset.id] = [c, r];
+      setDesk(desk); layoutIcons();
+    };
+    b.addEventListener("pointermove", mv); b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up);
+  });
+}
+
+/* ---------- right-click (or long-press) menus ---------- */
+function showMenu(x, y, items) {
+  hideMenu();
+  const m = el("div", ""); m.id = "ctx"; m.setAttribute("role", "menu");
+  for (const it of items) {
+    if (!it) { m.append(el("hr")); continue; }
+    const b = el("button", "", ""); b.textContent = it.label; b.setAttribute("role", "menuitem");
+    b.onclick = () => { hideMenu(); it.go(); };
+    m.append(b);
+  }
+  $("#os").append(m);
+  const W = innerWidth / ui, H = innerHeight / ui;
+  m.style.left = clamp(x / ui, 4, W - m.offsetWidth - 4) + "px";
+  m.style.top = clamp(y / ui, 4, H - m.offsetHeight - 4) + "px";
+  m.querySelector("button")?.focus({ preventScroll: true });
+}
+function hideMenu() { $("#ctx")?.remove(); }
+addEventListener("pointerdown", e => { if (!e.target.closest("#ctx")) hideMenu(); }, true);
+addEventListener("keydown", e => { if (e.key === "Escape") hideMenu(); });
+addEventListener("blur", hideMenu);
+function menuOn(target, items) {
+  target.addEventListener("contextmenu", e => { e.preventDefault(); e.stopPropagation(); showMenu(e.clientX, e.clientY, items()); });
+  let t = 0;
+  target.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "touch") return;
+    e.stopPropagation(); // an icon's menu, not the desktop's
+    const x = e.clientX, y = e.clientY;
+    t = setTimeout(() => { target.dataset.skip = 1; showMenu(x, y, items()); }, 550);
+    const stop = () => { clearTimeout(t); target.removeEventListener("pointermove", far); };
+    const far = ev => { if (Math.hypot(ev.clientX - x, ev.clientY - y) > 8) stop(); };
+    target.addEventListener("pointermove", far);
+    target.addEventListener("pointerup", stop, { once: true });
+    target.addEventListener("pointercancel", stop, { once: true });
+  });
+}
+function appMenu(id) {
+  const win = wins.get(id), storeApp = STORE_APPS.find(a => a.id === id && APPS[id]?.store);
+  const items = [
+    { label: win ? "Show" : "Open", go: () => openApp(id) },
+    { label: isPinned(id) ? "Unpin from taskbar" : "Pin to taskbar", go: () => togglePin(id) }
+  ];
+  if (win) items.push({ label: "Close", go: () => closeWin(win) });
+  if (storeApp) items.push(null, { label: "Uninstall", go: () => uninstall(storeApp) }); // null = divider
+  return items;
 }
 drawIcons();
+menuOn($("#icons"), () => [
+  { label: "Tidy up icons", go: () => { setDesk({}); layoutIcons(); } },
+  { label: "App Store", go: () => openApp("store") },
+  { label: "Settings", go: () => openApp("settings") }
+]);
 if (canFull) { $("#fullBtn").hidden = false; $("#fullBtn").onclick = () => toggleFull(document.documentElement); }
 document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => openApp(b.dataset.open));
 
@@ -572,8 +701,9 @@ showWallpaper();
 
 /* ---------- App Store ---------- */
 const BUILT_IN = { ...APPS };
+const ART = { ...ICON }; // built-in pictures store apps can use with art: "name"
 const storeOk = a => a && /^[a-z0-9-]{1,30}$/.test(a.id) && !(a.id in BUILT_IN) && a.name && a.url;
-const storeIcon = a => a.image
+const storeIcon = a => a.art && ART[a.art] ? ART[a.art] : a.image
   ? tile(`<image href="${encodeURI(a.image)}" x="12" y="12" width="40" height="40"/>`)
   : tile(`<text x="32" y="34" text-anchor="middle" dominant-baseline="middle" font-size="30">${esc(a.emoji || "⭐")}</text>`);
 // Apps with an "only" list show just for those signed-in accounts
@@ -585,7 +715,17 @@ function storeVisible(a) {
 }
 // Everything ever installed here (kept even while a members-only app is hidden)
 function savedIds() {
-  try { const ids = JSON.parse(localStorage.getItem("idleos.installed") || "[]"); return Array.isArray(ids) ? ids : []; } catch { return []; }
+  let ids = [];
+  try { ids = JSON.parse(localStorage.getItem("idleos.installed") || "[]"); if (!Array.isArray(ids)) ids = []; } catch {}
+  // First visit (or first since apps moved into the store): install the auto apps once
+  try {
+    if (localStorage.getItem("idleos.storeV") !== "1") {
+      ids = [...new Set(STORE_APPS.filter(a => a.auto).map(a => a.id).concat(ids))];
+      localStorage.setItem("idleos.installed", JSON.stringify(ids));
+      localStorage.setItem("idleos.storeV", "1");
+    }
+  } catch { ids = [...new Set(STORE_APPS.filter(a => a.auto).map(a => a.id).concat(ids))]; }
+  return ids;
 }
 function installedApps() {
   const ids = savedIds();
@@ -602,6 +742,7 @@ function syncStoreApps() {
     }
   }
   drawIcons();
+  drawRun();
 }
 function saveInstalled(ids) {
   try { localStorage.setItem("idleos.installed", JSON.stringify(ids)); } catch {}
@@ -932,7 +1073,7 @@ function accountApp(body, win) {
       </div>
       <p class="err" role="alert"></p>`;
     paintAvatar($(".av", box));
-    $("[data-play]", box).onclick = () => openApp("birdquest");
+    $("[data-play]", box).onclick = () => openApp(APPS.birdquest ? "birdquest" : "store");
     $("[data-out]", box).onclick = () => run(async fb => {
       await fb.signOut(fb.auth);
       ["birdQuestXName", "birdQuestXAvatar", "birdQuestXGuest"].forEach(ls.del);
