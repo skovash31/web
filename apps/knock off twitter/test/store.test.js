@@ -20,13 +20,28 @@ function setup() {
 const pic = (alt = '') => ({ blob: 'fake-bytes', w: 10, h: 5, alt });
 const status = code => e => e.status === code;
 
-test('first run has samples; samples cannot be used as a profile', async () => {
+test('first run is empty: no made-up people or notes', async () => {
   const { api } = setup();
-  assert.equal((await api('GET', '/feed')).posts.length, 10);
+  assert.equal((await api('GET', '/feed')).posts.length, 0);
   assert.equal((await api('GET', '/me')).profiles.length, 0);
-  await assert.rejects(api('POST', '/login', { handle: 'junip' }), status(403));
-  await assert.rejects(api('POST', '/signup', { handle: 'JUNIP', name: 'x' }), status(409));
+  assert.equal((await api('GET', '/discover')).people.length, 0);
+  await assert.rejects(api('POST', '/login', { handle: 'junip' }), status(404));
   await assert.rejects(api('POST', '/posts', { body: 'hi' }), status(401));
+});
+
+test('made-up people from older versions are removed', async () => {
+  let state = { seq: 9, last: 0, me: null, users: [
+    { id: 1, handle: 'junip', name: 'J', bio: '', color: '#0b6b57', photo: null, sample: true, at: 1 },
+    { id: 2, handle: 'real', name: 'R', bio: '', color: '#0b6b57', photo: null, sample: false, at: 1 }],
+    posts: [{ id: 3, userId: 1, parentId: null, isReply: false, body: 'fake', at: 5, images: [] },
+      { id: 4, userId: 2, parentId: 3, isReply: true, body: 'mine', at: 6, images: [] }],
+    likes: [{ postId: 4, userId: 1, at: 7 }], echoes: [], saves: [], follows: [{ from: 2, to: 1, at: 8 }], friends: [],
+    notices: [{ id: 5, userId: 2, actorId: 1, kind: 'like', postId: 4, at: 7, seen: false }] };
+  const api = createApi({ async update(fn) { const out = fn(structuredClone(state), { put() {}, delete() {} }); if (out.state) state = out.state; return out.result; } });
+  await api('GET', '/feed');
+  assert.deepEqual(state.users.map(u => u.handle), ['real']);
+  assert.deepEqual(state.posts.map(p => [p.body, p.parentId]), [['mine', null]]);
+  assert.deepEqual([state.likes.length, state.follows.length, state.notices.length], [0, 0, 0]);
 });
 
 test('pictures: stored, optional text, limit, removed with the note', async () => {
@@ -70,9 +85,12 @@ test('likes, notifications and private saves', async () => {
 
 test('following feed, echoes, and threads with a deleted parent', async () => {
   const { api, as } = setup();
+  await as('grower');
+  const tomato = await api('POST', '/posts', { body: 'one tomato' });
   await as('star');
   const root = await api('POST', '/posts', { body: 'root #Lantern' });
   await api('PUT', '/posts/' + (await api('GET', '/search?q=tomato')).posts[0].id + '/echo');
+  assert.ok(tomato.id);
   await as('fan');
   await api('PUT', '/users/star/follow');
   const feed = await api('GET', '/feed?tab=following');
@@ -99,7 +117,7 @@ test('pages cover everything exactly once', async () => {
   assert.deepEqual(seen, Array.from({ length: 45 }, (_, i) => `n${44 - i}`));
 });
 
-test('friend requests: ask, accept, feed, remove; samples accept at once', async () => {
+test('friend requests: ask, accept, feed, remove', async () => {
   const { api, as } = setup();
   await as('bea');
   const note = await api('POST', '/posts', { body: 'from bea' });
@@ -114,6 +132,5 @@ test('friend requests: ask, accept, feed, remove; samples accept at once', async
   assert.deepEqual((await api('GET', '/feed?tab=friends')).posts.map(p => p.id), [note.id]);
   assert.equal((await api('GET', '/notifications')).items[0].kind, 'friend_accept');
   assert.equal((await api('DELETE', '/users/bea/friend')).friend, 'none');
-  assert.equal((await api('PUT', '/users/junip/friend')).friend, 'friends');
   await assert.rejects(api('PUT', '/users/abe/friend'), status(400));
 });

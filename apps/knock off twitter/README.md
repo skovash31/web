@@ -33,5 +33,4 @@ can't be reached), the app falls back to saving everything in the visitor's own 
 | `store.js` | Data and rules; sends changes to Supabase, or saves to IndexedDB |
 | `cloud.js` | Site sign-in and the Supabase connection |
 | `supabase-setup.sql` | Tables, rules and picture storage for Supabase |
-| `samples.js` | Sample people and notes added on first visit |
 | `index.html`, `style.css`, `icon.svg` | Page, styling and logo |

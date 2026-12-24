@@ -1,7 +1,6 @@
 // The app's data layer. api(method, path, body) looks like an HTTP API.
 // Shared mode keeps everything in the site's Supabase project (cloud.js); if that
 // isn't set up, everything lives in this browser's IndexedDB instead.
-import { samples } from './samples.js';
 import { Cloud } from './cloud.js';
 
 export const MAX_NOTE = 300, MAX_IMAGES = 4;
@@ -92,8 +91,7 @@ function operations(s, images) {
   function befriend(from, to, at = now()) {
     const f = bond(from, to);
     if (!f) {
-      // Sample people have nobody behind them to answer, so they accept right away.
-      const accepted = user(to).sample;
+      const accepted = false;
       s.friends.push({ from, to, at, accepted });
       notify(accepted ? from : to, accepted ? to : from, accepted ? 'friend_accept' : 'friend_request', null, at);
     } else if (!f.accepted && f.to === from) {
@@ -279,13 +277,30 @@ function operations(s, images) {
   };
 }
 
+// Older versions added made-up people and notes on the first visit. This removes them
+// (and anything that pointed at them) from browsers that still have them.
+function dropSamples(s, images) {
+  const fake = new Set(s.users.filter(u => u.sample).map(u => u.id));
+  if (!fake.size) return false;
+  const gone = new Set(s.posts.filter(p => fake.has(p.userId)).map(p => p.id));
+  for (const p of s.posts) if (gone.has(p.id)) p.images.forEach(i => images.delete(i.id));
+  s.users = s.users.filter(u => !fake.has(u.id));
+  s.posts = s.posts.filter(p => !gone.has(p.id));
+  s.posts.forEach(p => { if (gone.has(p.parentId)) p.parentId = null; });
+  for (const t of ['likes', 'echoes', 'saves']) s[t] = s[t].filter(x => !fake.has(x.userId) && !gone.has(x.postId));
+  s.follows = s.follows.filter(f => !fake.has(f.from) && !fake.has(f.to));
+  s.friends = s.friends.filter(f => !fake.has(f.from) && !fake.has(f.to));
+  s.notices = s.notices.filter(n => !fake.has(n.actorId) && !fake.has(n.userId) && !gone.has(n.postId));
+  return true;
+}
+
 // storage.update(fn) runs fn(state, images) atomically and returns { state, result } from it.
 export function createApi(storage) {
   return (method, path, body) => storage.update((saved, images) => {
     const state = { ...emptyState(), ...saved };
     const ops = operations(state, images);
-    if (!saved) samples(ops);
-    return { state: saved && method === 'GET' ? null : state, result: ops.handle(method, path, body) };
+    const cleaned = dropSamples(state, images);
+    return { state: (saved && method === 'GET' && !cleaned) ? null : state, result: ops.handle(method, path, body) };
   });
 }
 
