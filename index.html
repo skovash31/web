@@ -289,7 +289,7 @@ const GAME_LINKS = {}; // filled in from STORE_APPS below
    APP STORE
    Apps people can install from the App Store. It's empty for now.
    Add one per line, like this:
-     { id: "notes", name: "Notes", info: "Write things down", url: "extra/notes.html", emoji: "📝" },
+     { id: "notes", name: "Notes", info: "Write things down", url: "apps/notes/index.html", emoji: "📝" },
    - id: short, lowercase, no spaces (must be different from every other app)
    - url: the page that opens in the app's window
    - emoji (or image: "path/to/icon.png") is the app's icon
@@ -312,9 +312,11 @@ async function emailFingerprint(email) {
 const STORE_APPS = [
   { id: "birdquest", name: "Bird Quest X", info: "Game", url: "BirdQuestX/index.html", art: "birdquest", w: 720, h: 470, auto: true },
   { id: "catinc", name: "Cat Inc", info: "Game", url: "https://extra.thatoneidlecat.shop/horror%20game/", art: "catinc", w: 680, h: 470, auto: true },
-  { id: "paint", name: "Paint", info: "Draw pictures", url: "apps/paint.html", art: "paint", w: 820, h: 560 },
-  { id: "idletube", name: "Idle Tube", info: "Watch and upload videos", url: "IdleTube/index.html?v=3", image: "IdleTube/icon.svg", w: 900, h: 580 },
-  { id: "secret", name: "Secret App", info: "Shh...", url: "extra/Secret/index.html", emoji: "🔒", w: 900, h: 560,
+  { id: "paint", name: "Paint", info: "Draw pictures", url: "apps/extra/paint.html", art: "paint", w: 820, h: 560 },
+  { id: "idletube", name: "Idle Tube", info: "Watch and upload videos", url: "apps/IdleTube/index.html?v=4", image: "apps/IdleTube/icon.svg", w: 900, h: 580 },
+  { id: "chatter", name: "Idle Chatter", info: "Post short notes and pictures", url: "apps/knock%20off%20twitter/index.html", image: "apps/knock off twitter/icon.svg", w: 900, h: 600 },
+  { id: "sitebuilder", name: "Site Builder", info: "Make your own web pages", url: "apps/extra/site-builder.html", emoji: "🧱", w: 960, h: 600 },
+  { id: "secret", name: "Secret App", info: "Shh...", url: "apps/extra/Secret/index.html", emoji: "🔒", w: 900, h: 560,
     only: [
       "bb76fafa3d5cd9397a18faacfde7f4237f5d1c0201e62118b549f8d1c3e5fbb3",
       "c4df231c9c7d527818f08586b223fddf965771a84187ac930483c2ee5b226339",
@@ -660,7 +662,7 @@ q.addEventListener("keydown", e => {
 });
 addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); q.focus(); }
-  else if (e.key === "|" && !e.target.matches("input, textarea")) location.href = "extra/Secret/index.html";
+  else if (e.key === "|" && !e.target.matches("input, textarea")) location.href = "apps/extra/Secret/index.html";
 });
 
 /* ---------- clock + battery ---------- */
@@ -909,7 +911,7 @@ function settingsApp(body) {
 function aboutApp(body) {
   body.append(el("div", "about", `<h3>IDLE OS</h3><p>A tiny desktop that lives in your browser.</p>
     <dl><dt>Made by</dt><dd>ThatOneIdleCat</dd><dt>Apps</dt><dd>${Object.keys(APPS).length}</dd><dt>Search shortcut</dt><dd>Ctrl + K</dd></dl>
-    <div class="links"><a href="https://www.youtube.com/@ThatOneIdleCat" target="_blank" rel="noopener">YouTube</a><a href="main%20menu/privacy.html">Privacy Policy</a></div>`));
+    <div class="links"><a href="https://www.youtube.com/@ThatOneIdleCat" target="_blank" rel="noopener">YouTube</a><a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a></div>`));
 }
 
 /* ---------- Accounts: one account for the whole site (the same one Bird Quest X uses) ---------- */

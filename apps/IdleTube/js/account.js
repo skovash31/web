@@ -120,7 +120,7 @@
 
   btn.onclick = () => show();
   paint();
-  import('../../BirdQuestX/accounts/firebase.js?v=6').then(m => {
+  import('../../../BirdQuestX/accounts/firebase.js?v=6').then(m => {
     fb = m;
     let first = true;
     fb.onAuthStateChanged(fb.auth, async user => {
