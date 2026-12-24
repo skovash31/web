@@ -1,16 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://thatoneidlecat.shop/</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/games.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/bird-quest-x.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/cat-incorporated.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/extra.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/devlog.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/about.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/privacy.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/main%20menu/terms.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/BirdQuestX/index.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/extra/Cat%20OS/index.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/extra/site-builder.html</loc><lastmod>2026-12-23</lastmod></url>
-  <url><loc>https://thatoneidlecat.shop/AI/dq-v1.html</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://thatoneidlecat.shop/</loc></url>
+  <url><loc>https://thatoneidlecat.shop/main%20menu/games.html</loc></url>
+  <url><loc>https://thatoneidlecat.shop/main%20menu/extra.html</loc></url>
+  <url><loc>https://thatoneidlecat.shop/main%20menu/about.html</loc></url>
+  <url><loc>https://thatoneidlecat.shop/main%20menu/privacy.html</loc></url>
 </urlset>
