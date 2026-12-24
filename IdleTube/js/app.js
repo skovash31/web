@@ -242,9 +242,9 @@
         const bar = $('.progress', f); bar.hidden = false; $('p', bar).textContent = 'Starting…'; $('div', bar).style.width = 0;
         job = Cloud.share(rec, blob, p => { $('div', bar).style.width = p * 100 + '%'; $('p', bar).textContent = p < 1 ? `Uploading: ${Math.floor(p * 100)}%. Keep this page open.` : 'Finishing…'; });
         try { await job.done; } catch (x) {
-          job = null; if (x.code === 'storage/canceled') return;
+          job = null; if (x.cancelled) return;
           console.warn(x); $('[value=keep]', f).hidden = false;
-          return fail(x.friendly ? x.message : 'The video could not be shared. Sharing may not be turned on yet, or your connection dropped. You can try again or keep it on this device.');
+          return fail(x.friendly ? x.message : 'The video could not be shared. Try again, or keep it on this device for now.');
         }
         job = null;
         if (old) { try { await Store.removeUpload(old.id); } catch (x) { console.warn(x); } uploads = uploads.filter(x => x.id !== old.id); }

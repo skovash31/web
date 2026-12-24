@@ -1,13 +1,15 @@
-/* Videos everyone can see. The files are in Firebase Storage and the list of
-   them is in the database. Who may add or remove what is enforced by the rules
-   in BirdQuestX/accounts, not by this file. */
+/* Videos everyone can see. The files are in Supabase Storage and the list of
+   them is in the Firebase database. Who may add or remove what is enforced by
+   supabase-setup.sql and the rules in BirdQuestX/accounts, not by this file. */
 (function () {
-  const BUCKET = 'bird-quest-x.firebasestorage.app', MAX_MB = 100, SLOTS = 20;
+  const HOST = window.IDLE_STORAGE || {}, MAX_MB = 50, SLOTS = 5;
   const TYPES = ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg', 'video/x-m4v'];
   const recent = new Map(), own = new Map(), extra = new Map();
-  let fb, md, files, stopOwn, ownReady = null, loaded;
+  let fb, md, stopOwn, ownReady = null, loaded;
 
-  const link = (v, end = '') => `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(`idleTube/${v.uid}/${v.slot}${end}`)}?alt=media&v=${v.id}`;
+  const file = (uid, name, open = '') => `${HOST.url}/storage/v1/object/${open}idle-tube/${encodeURIComponent(uid)}/${name}`;
+  const headers = token => ({ apikey: HOST.key, authorization: `Bearer ${token}` });
+  const link = (v, end = '') => `${file(v.uid, v.slot + end, 'public/')}?v=${v.id}`;
   const shape = (id, v) => {
     if (!v || typeof v.uid !== 'string' || !Number.isInteger(v.slot)) return null;
     const o = { id, uid: v.uid, slot: v.slot, title: String(v.title), desc: String(v.desc || ''), topic: String(v.topic || 'Videos'), channel: String(v.channel), added: +v.added || 0, duration: +v.duration || 0, cloud: true };
@@ -56,33 +58,42 @@
     },
     /* Returns { done, cancel }. Files go up first, so nothing is listed until it can play. */
     share(v, blob, progress) {
-      let task, stopped = false;
-      const send = (name, data, type, on) => new Promise((ok, no) => {
-        if (stopped) return no(Object.assign(new Error('Cancelled'), { code: 'storage/canceled' }));
-        task = md.uploadBytesResumable(md.fileRef(files, `idleTube/${Account.uid}/${name}`), data, { contentType: type, cacheControl: 'public,max-age=86400' });
-        task.on('state_changed', s => on && on(s.totalBytes ? s.bytesTransferred / s.totalBytes : 0), no, ok);
-      });
+      let stopped = false, xhr;
+      const cancelled = () => Object.assign(new Error('Cancelled'), { cancelled: true });
+      const send = async (name, data, type, on) => {
+        const token = await Account.user.getIdToken(); if (stopped) throw cancelled();
+        return new Promise((ok, no) => {
+          xhr = new XMLHttpRequest(); xhr.open('POST', file(Account.uid, name));
+          for (const [k, x] of Object.entries({ ...headers(token), 'content-type': type, 'cache-control': 'max-age=86400', 'x-upsert': 'true' })) xhr.setRequestHeader(k, x);
+          if (on) xhr.upload.onprogress = e => on(e.total ? e.loaded / e.total : 0);
+          xhr.onload = () => xhr.status < 300 ? ok() : no(new Error(`Storage said ${xhr.status}: ${xhr.responseText.slice(0, 200)}`));
+          xhr.onerror = () => no(new Error('Could not reach storage')); xhr.onabort = () => no(cancelled());
+          xhr.send(data);
+        });
+      };
       const work = async () => {
         if (!Account.uid) throw problem('Sign in to share a video.');
         const bad = C.check(blob); if (bad) throw problem(bad);
+        if (!HOST.url || !HOST.key) throw problem('Sharing isn’t turned on yet. You can keep the video on this device for now.');
         if (!md) throw problem('Sharing couldn’t load. Check your connection and reload.');
-        files ||= md.getStorage(fb.auth.app, `gs://${BUCKET}`);
         await ownReady;
         const used = new Set([...own.values()].map(x => x.slot)); let slot = 1; while (used.has(slot)) slot++;
         if (slot > SLOTS) throw problem(`You can share up to ${SLOTS} videos. Delete one to make room.`);
         await send(`${slot}.jpg`, await (await fetch(v.thumb)).blob(), 'image/jpeg');
         await send(String(slot), blob, blob.type.split(';')[0], progress);
-        if (stopped) throw Object.assign(new Error('Cancelled'), { code: 'storage/canceled' });
+        if (stopped) throw cancelled();
         await fb.set(row(v.id), { uid: Account.uid, slot, title: v.title, desc: v.desc, topic: v.topic, channel: Account.name, duration: Math.round(v.duration), added: fb.serverTimestamp() });
       };
-      return { done: work(), cancel() { stopped = true; if (task) task.cancel(); } };
+      return { done: work(), cancel() { stopped = true; if (xhr) xhr.abort(); } };
     },
     edit: (v, t) => fb.update(row(v.id), { title: t.title, desc: t.desc, topic: t.topic, channel: Account.name }),
     async remove(v) {
-      files ||= md.getStorage(fb.auth.app, `gs://${BUCKET}`);
+      const token = await Account.user.getIdToken();
       await fb.remove(row(v.id));
-      const gone = await Promise.allSettled(['', '.jpg'].map(end => md.deleteObject(md.fileRef(files, `idleTube/${v.uid}/${v.slot}${end}`))));
-      gone.forEach(r => { if (r.status === 'rejected') console.warn('File not deleted', r.reason); });
+      await Promise.all(['', '.jpg'].map(async end => {
+        try { const r = await fetch(file(v.uid, v.slot + end), { method: 'DELETE', headers: headers(token) }); if (!r.ok) throw new Error(`Storage said ${r.status}`); }
+        catch (e) { console.warn('File not deleted', e); }
+      }));
     },
 
     report: (id, reason) => fb.set(fb.ref(fb.database, `idleTubeReports/${id}/${Account.uid}`), { reason, at: fb.serverTimestamp() }),

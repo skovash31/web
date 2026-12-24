@@ -130,7 +130,7 @@
         ".write": "(auth != null && !root.child('banned').child(auth.uid).exists() && newData.child('uid').val() === auth.uid && (!data.exists() || data.child('uid').val() === auth.uid)) || (auth != null && data.child('uid').val() === auth.uid && !newData.exists()) || ((auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2'))) && !newData.exists())",
         ".validate": "$id.matches(/^u[a-z0-9]{8,24}$/) && newData.hasChildren(['uid', 'slot', 'title', 'topic', 'channel', 'duration', 'added'])",
         "uid": { ".validate": "newData.isString()" },
-        "slot": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 20 && newData.val() % 1 === 0 && (!data.exists() || newData.val() === data.val())" },
+        "slot": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 5 && newData.val() % 1 === 0 && (!data.exists() || newData.val() === data.val())" },
         "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 100" },
         "desc": { ".validate": "newData.isString() && newData.val().length <= 5000" },
         "topic": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30" },
