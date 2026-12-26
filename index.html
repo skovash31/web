@@ -110,6 +110,7 @@ html[data-theme=dark] #os.custom .ico span:last-child{background:#0f1a2bd8}
 .win header .tile{width:22px;height:22px}
 .win h2{flex:1;min-width:0;margin:0;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .win header button{width:34px;height:30px;border-radius:8px;display:grid;place-items:center;color:inherit}
+.win header .url{width:auto;flex:none;padding:0 9px;font-size:13px;font-weight:600;white-space:nowrap}
 .win header button:hover{background:#ffffffa0}
 .win header svg.g{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .body{flex:1;min-height:0;overflow:auto;position:relative;scrollbar-color:var(--blue) transparent}
@@ -392,6 +393,9 @@ fit();
 const area = () => ({ w: innerWidth / ui, h: innerHeight / ui - 46 - ($("#task").offsetHeight - 46) / ui });
 const glyph = d => `<svg class="g" viewBox="0 0 14 14" aria-hidden="true"><path d="${d}"/></svg>`;
 
+// The folder an app lives in. Apps that are a single page in a shared folder (like Paint) keep their page name.
+const appFolder = url => { const u = new URL(url, location.href); u.search = u.hash = ""; u.pathname = u.pathname.replace(/\/index\.html$/, "/"); return u.href; };
+
 function openApp(id) {
   if (!APPS[id]) return;
   const old = wins.get(id);
@@ -402,6 +406,7 @@ function openApp(id) {
   node.setAttribute("role", "dialog");
   node.setAttribute("aria-label", app.name);
   node.innerHTML = `<header>${ICON[id]}<h2>${app.name}</h2>
+    ${GAME_LINKS[id] ? `<button class="url" title="Open this app's page in a new tab">Open URL</button>` : ""}
     ${canFull ? `<button class="fs" aria-label="Full screen" title="Full screen">${glyph("M1.5 5V1.5H5M9 1.5H12.5V5M12.5 9V12.5H9M5 12.5H1.5V9")}</button>` : ""}
     <button class="mn" aria-label="Minimize">${glyph("M2 7H12")}</button>
     <button class="mx" aria-label="Maximize">${glyph("M2.500 2.500H11.500V11.500H2.500Z")}</button>
@@ -422,6 +427,7 @@ function openApp(id) {
     win.w = clamp(s.w + dx, 320, r.w - win.x); win.h = clamp(s.h + dy, 260, r.h - win.y); place(win);
   });
   head.addEventListener("dblclick", e => { if (!e.target.closest("button")) toggleMax(win); });
+  if (GAME_LINKS[id]) $(".url", node).onclick = () => window.open(appFolder(GAME_LINKS[id]), "_blank", "noopener");
   $(".mn", node).onclick = () => minimize(win);
   if (canFull) $(".fs", node).onclick = () => toggleFull(node);
   $(".mx", node).onclick = () => toggleMax(win);
