@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Idle 3D</title>
+<meta name="claude:search" content="Idle 3D is a very simple 3D modeling program in the browser, like a beginner Blender. Add shapes, move, turn, size, pull faces and drag points, then save as GLB, STL, picture or project file. Plain dark navy workspace and panels with a yellow highlight.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1a2b">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="top">
+  <h1><a href="https://idle-devs.com">Idle 3D</a></h1>
+  <input id="name" aria-label="Project name" maxlength="60" value="My model">
+  <button id="undo">Undo</button>
+  <button id="redo">Redo</button>
+  <button id="new">New</button>
+  <button id="open">Open</button>
+  <button id="save" aria-expanded="false">Save</button>
+  <div id="menu" hidden>
+    <button data-x="glb">3D model (.glb in a zip)</button>
+    <button data-x="stl">3D print (.stl)</button>
+    <button data-x="png">Picture (.png)</button>
+    <button data-x="json">Project file (.json)</button>
+  </div>
+  <input type="file" id="file" accept=".json" hidden>
+</header>
+
+<nav id="shapes" aria-label="Add a shape"></nav>
+
+<main id="view">
+  <div id="cams">
+    <button data-c="front">Front</button><button data-c="side">Side</button><button data-c="top">Top</button><button data-c="fit">Fit</button>
+  </div>
+  <p id="hint" aria-live="polite">Loading...</p>
+</main>
+
+<aside id="side" aria-label="Selected shape">
+  <div id="cols"></div>
+  <div id="acts"></div>
+</aside>
+
+<nav id="tools" aria-label="Tools"></nav>
+
+<script src="three.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

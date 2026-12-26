@@ -1,0 +1,72 @@
+/* Dark colors and font from idle-devs.com */
+:root{color-scheme:dark;--back:#0f1a2b;--bar:#2f4266;--panel:#18233a;--ink:#eaf2ff;--line:#2a3a57;--mute:#9fb2cc;--star:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{
+  margin:0;overflow:hidden;background:var(--back);color:var(--ink);
+  font:15px/1.4 "Segoe UI Variable Display","SF Pro Rounded",ui-rounded,"Segoe UI",system-ui,sans-serif;
+  display:grid;
+  grid-template:auto minmax(0,1fr) auto/92px minmax(0,1fr) 168px;
+  grid-template-areas:"top top top" "shapes view side" "tools tools tools";
+}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;border-radius:6px;padding:0 10px;height:36px;cursor:pointer;touch-action:manipulation}
+button:hover:enabled{background:var(--line)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+[hidden]{display:none!important}
+
+/* top bar */
+#top{grid-area:top;display:flex;align-items:center;gap:2px;padding:4px 8px;background:var(--panel);position:relative;z-index:3}
+h1{font-size:16px;margin:0 10px 0 4px;white-space:nowrap}
+h1 a{color:inherit;text-decoration:none}
+h1 a:hover{text-decoration:underline}
+#name{width:180px;height:32px;padding:0 8px;border:1px solid var(--mute);border-radius:6px;background:var(--panel);margin-right:auto}
+#menu{position:absolute;right:8px;top:44px;width:230px;padding:4px;background:var(--panel);border:2px solid var(--bar);border-radius:8px}
+#menu button{display:block;width:100%;text-align:left}
+
+/* shapes on the left */
+#shapes{grid-area:shapes;background:var(--panel);overflow:auto;padding:4px;border-top:1px solid var(--line)}
+#shapes button{display:block;width:100%;text-align:left}
+
+/* 3D view */
+#view{grid-area:view;position:relative;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hint{position:absolute;left:12px;bottom:10px;right:12px;margin:0;pointer-events:none;font-weight:600}
+#cams{position:absolute;right:6px;top:6px;z-index:1}
+#cams button:hover{background:#fff2}
+
+/* colors and actions on the right */
+#side{grid-area:side;background:var(--panel);overflow:auto;padding:8px;border-top:1px solid var(--line)}
+#cols{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px}
+#cols button{height:32px;padding:0;border:1px solid var(--mute);border-radius:4px}
+#cols label{position:relative;grid-column:1/-1;height:36px;padding:0 10px;display:flex;align-items:center;border-radius:6px;cursor:pointer}
+#cols label:hover{background:var(--line)}
+#cols label:focus-within{outline:2px solid var(--ink)}
+#cols input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#acts button{display:block;width:100%;text-align:left}
+#acts [aria-pressed=true]{background:var(--star);color:var(--back)}
+#side.off #cols{opacity:.4;pointer-events:none}
+
+/* tools along the bottom */
+#tools{grid-area:tools;background:var(--bar);display:flex;gap:4px;padding:5px 8px}
+#tools button{padding:0 14px;font-weight:600}
+#tools button:hover{background:#fff2}
+#tools [aria-pressed=true],#tools [aria-pressed=true]:hover{background:var(--star);color:var(--back)}
+#snap{margin-left:auto}
+
+/* phones */
+@media(max-width:640px){
+  body{grid-template:auto minmax(0,1fr) auto auto auto/minmax(0,1fr);grid-template-areas:"top" "view" "side" "shapes" "tools"}
+  button{height:44px}
+  h1{display:none}
+  #top{padding:4px}#top button{padding:0 8px}
+  #name{flex:1;width:60px;height:38px;font-size:16px}
+  #menu{top:54px}
+  #side,#shapes{display:flex;gap:4px;overflow-x:auto;padding:4px}
+  #cols,#acts{display:flex;flex:none;margin:0}
+  #cols button{width:40px;height:44px}
+  #cols label{height:44px;white-space:nowrap}
+  #acts button,#shapes button{width:auto;flex:none;white-space:nowrap}
+  #tools{padding:4px;gap:2px}#tools button{flex:1;padding:0}
+}
