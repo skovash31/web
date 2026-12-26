@@ -44,6 +44,11 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 #cols label:hover{background:var(--line)}
 #cols label:focus-within{outline:2px solid var(--ink)}
 #cols input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#brush{border-bottom:1px solid var(--line);margin-bottom:8px;padding-bottom:8px}
+#brush button{display:block;width:100%;text-align:left}
+#brush [aria-pressed=true]{background:var(--star);color:var(--back)}
+#brush label{display:block;padding:6px 10px 0}
+#brush input{display:block;width:100%;accent-color:var(--star)}
 #acts button{display:block;width:100%;text-align:left}
 #acts [aria-pressed=true]{background:var(--star);color:var(--back)}
 #side.off #cols{opacity:.4;pointer-events:none}
@@ -68,5 +73,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
   #cols button{width:40px;height:44px}
   #cols label{height:44px;white-space:nowrap}
   #acts button,#shapes button{width:auto;flex:none;white-space:nowrap}
-  #tools{padding:4px;gap:2px}#tools button{flex:1;padding:0}
+  #brush{display:flex;flex:none;gap:4px;margin:0;padding:0 4px 0 0;border:0}
+  #brush button{width:auto;white-space:nowrap}
+  #brush label{padding:0 6px;white-space:nowrap;font-size:13px}#brush input{width:110px}
+  #tools{padding:4px;gap:2px}#tools button{flex:1;padding:0;font-size:14px}
 }

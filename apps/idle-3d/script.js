@@ -39,7 +39,8 @@ const TOOLS={
   turn:['Turn','Drag a ring to turn the shape'],
   size:['Size','Drag a handle to stretch, or the middle to grow it all'],
   pull:['Pull','Drag any face out or in to build new parts'],
-  dots:['Points','Drag a dot to bend the shape']
+  dots:['Points','Drag a dot to bend the shape'],
+  sculpt:['Sculpt','Rub a shape to sculpt it like clay']
 };
 $('#tools').innerHTML=Object.entries(TOOLS).map(([k,t],i)=>`<button data-t="${k}" title="Key ${i+1}">${t[0]}</button>`).join('')+
  '<button id="snap" aria-pressed="false" title="Move in neat steps">Snap</button>';
@@ -47,6 +48,9 @@ const COLORS=['#ffffff','#b8c0c6','#5f6b73','#1b2329','#e23b2e','#ff8a1f','#fffc
 $('#cols').innerHTML=COLORS.map(c=>`<button data-k="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')+'<label>Any color<input type="color" id="pick" value="#e8432e"></label>';
 const ACTS={thin:['Pinch face',()=>face(.75)],wide:['Widen face',()=>face(1/.75)],more:['Pick more',()=>{multi=!multi;refresh()}],smooth:['Smooth',smooth],copy:['Copy',copy],mirror:['Mirror copy',mirror],floor:['Drop to floor',floor],group:['Group',group],del:['Delete',del]};
 $('#acts').innerHTML=Object.entries(ACTS).map(([k,a])=>`<button data-a="${k}">${a[0]}</button>`).join('');
+
+const BRUSHES={build:['Build up','Rub a shape to add clay'],carve:['Carve in','Rub a shape to press into it'],soft:['Soften','Rub bumps to smooth them out'],grab:['Grab','Drag to pull the clay like dough']};
+$('#side').insertAdjacentHTML('afterbegin','<div id="brush" hidden>'+Object.entries(BRUSHES).map(([k,b])=>`<button data-b="${k}">${b[0]}</button>`).join('')+'<label>Brush size<input type="range" id="bsize" min="6" max="60" value="22"></label></div>');
 
 /* ---------- 3D scene ---------- */
 const view=$('#view'), ren=new T.WebGLRenderer({antialias:true});
@@ -72,7 +76,7 @@ const inkFor=c=>{const n=parseInt(c.slice(1),16);return INK[(n>>16)*.3+(n>>8&255
 const sizer=new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.fov=w<h?52:40;cam.updateProjectionMatrix();paint()}); sizer.observe(view);
 
 /* ---------- the model ---------- */
-let O=[], M=new Map(), sel=new Set(), tool='move', snap=false, color='#ffffff', pickF=-1, nid=1, multi=false;
+let O=[], M=new Map(), sel=new Set(), tool='move', snap=false, color='#ffffff', pickF=-1, nid=1, multi=false, brush='build';
 const get=id=>O.find(o=>o.id===id), picked=()=>O.filter(o=>sel.has(o.id));
 const mid=(o,f)=>f.reduce((c,i)=>{c.x+=o.v[i][0]/f.length;c.y+=o.v[i][1]/f.length;c.z+=o.v[i][2]/f.length;return c},V());
 function normal(o,f){const n=V();for(let i=0;i<f.length;i++){const a=o.v[f[i]],b=o.v[f[(i+1)%f.length]];n.x+=(a[1]-b[1])*(a[2]+b[2]);n.y+=(a[2]-b[2])*(a[0]+b[0]);n.z+=(a[0]-b[0])*(a[1]+b[1])}return n.normalize()}
@@ -103,9 +107,12 @@ function clearMarks(){markList.forEach(x=>{x.parent?.remove(x);x.geometry.dispos
 function marks(){ // outline, dots and the highlighted face
   clearMarks();
   const add=(o,x)=>{x.raycast=()=>{};x.userData.mark=true;M.get(o.id).add(x);markList.push(x)};
-  for(const o of picked()){
+  if(tool!=='sculpt')for(const o of picked()){
     const seen=new Set(),L=[],ink=inkFor(o.c);
-    for(const f of o.f)f.forEach((a,i)=>{const b=f[(i+1)%f.length],k=a<b?a*1e6+b:b*1e6+a;if(!seen.has(k)){seen.add(k);L.push(...o.v[a],...o.v[b])}});
+    if(o.f.length>700){ // very detailed shapes get a box around them, all their lines would hide the shape
+      const b=new T.Box3().setFromPoints(o.v.map(p=>V(...p))),c=i=>[i&1?b.max.x:b.min.x,i&2?b.max.y:b.min.y,i&4?b.max.z:b.min.z];
+      for(let i=0;i<8;i++)for(const j of[1,2,4])if(!(i&j))L.push(...c(i),...c(i|j));
+    }else for(const f of o.f)f.forEach((a,i)=>{const b=f[(i+1)%f.length],k=a<b?a*1e6+b:b*1e6+a;if(!seen.has(k)){seen.add(k);L.push(...o.v[a],...o.v[b])}});
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(L,3));add(o,new T.LineSegments(g,ink.line));
     if(tool==='dots'){const d=new T.BufferGeometry();d.setAttribute('position',new T.Float32BufferAttribute(o.v.flat(),3));add(o,new T.Points(d,ink.dot))}
     if(tool==='pull'&&sel.size===1&&o.f[pickF]){const f=o.f[pickF],c=mid(o,f).toArray(),q=[];f.forEach((a,i)=>q.push(...c,...o.v[a],...o.v[f[(i+1)%f.length]]));
@@ -124,6 +131,8 @@ function refresh(){
   }else giz.detach();
   marks();
   document.querySelectorAll('#tools [data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===tool));
+  $('#brush').hidden=tool!=='sculpt';ring.visible=false;
+  document.querySelectorAll('#brush button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.b===brush));
   $('#side').classList.toggle('off',!n);
   document.querySelectorAll('#cols button,#cols input').forEach(b=>b.disabled=!n);
   document.querySelectorAll('#acts button').forEach(b=>b.disabled=!n);
@@ -131,7 +140,7 @@ function refresh(){
   if(!n)multi=false;$('[data-a=more]').setAttribute('aria-pressed',multi);
   const isG=n>1&&p[0].g&&p.every(o=>o.g===p[0].g),gb=$('[data-a=group]');gb.textContent=isG?'Ungroup':'Group';gb.disabled=n<2;
   $('#undo').disabled=at<1;$('#redo').disabled=at>=hist.length-1;
-  say(multi?'Tap more shapes, then move or group them':n?TOOLS[tool][1]:O.length?'Click a shape to pick it. Drag empty space to look around':'Add a shape to start');
+  say(multi?'Tap more shapes, then move or group them':tool==='sculpt'&&O.length?BRUSHES[brush][1]:n?TOOLS[tool][1]:O.length?'Click a shape to pick it. Drag empty space to look around':'Add a shape to start');
 }
 let sayT;function say(t,hold){if(!hold&&sayT)return;$('#hint').textContent=t;if(hold){clearTimeout(sayT);sayT=setTimeout(()=>{sayT=0;refresh()},2600)}}
 
@@ -172,21 +181,28 @@ function floor(){const p=picked(),y=boxOf(p).min.y;p.forEach(o=>{M.get(o.id).pos
 function group(){const p=picked(),off=p.length>1&&p[0].g&&p.every(o=>o.g===p[0].g),g=off?0:nid++;p.forEach(o=>{o.g=g});commit();say(off?'Ungrouped':'Grouped: they now move as one',true)}
 function del(){for(const o of picked()){const m=M.get(o.id);scene.remove(m);m.geometry.dispose();m.material.dispose();M.delete(o.id)}giz.detach();markList=[];O=O.filter(o=>!sel.has(o.id));sel.clear();pickF=-1;commit()}
 function face(k){const o=picked()[0],f=o?.f[pickF];if(!f)return;const c=mid(o,f).toArray();f.forEach(i=>{o.v[i]=o.v[i].map((x,a)=>r4(c[a]+(x-c[a])*k))});reshape(o);commit()}
-function smooth(){ // Catmull-Clark: split every face and round it off
+function smooth(){
   const p=picked();
   if(p.some(o=>o.f.reduce((s,f)=>s+f.length,0)>8000))return say('That shape is as smooth as it gets',true);
-  for(const o of p){
+  for(const o of p){split(o,true);pickF=-1;reshape(o)}
+  commit();
+}
+function split(o,round){ // Catmull-Clark: split every face. Hard edges stay sharp unless round is on
     const v=o.v.map(a=>V(...a)),F=o.f.map(f=>mid(o,f)),E=new Map(),nf=v.map(()=>[]),ne=v.map(()=>[]);
-    o.f.forEach((f,i)=>f.forEach((a,k)=>{const b=f[(k+1)%f.length],key=Math.min(a,b)+'_'+Math.max(a,b);nf[a].push(F[i]);if(!E.has(key)){const e={a,b,fs:[],m:v[a].clone().add(v[b]).multiplyScalar(.5)};E.set(key,e);ne[a].push(e.m);ne[b].push(e.m)}E.get(key).fs.push(F[i])}));
+    o.f.forEach((f,i)=>f.forEach((a,k)=>{const b=f[(k+1)%f.length],key=Math.min(a,b)+'_'+Math.max(a,b);nf[a].push(F[i]);if(!E.has(key)){const e={a,b,fs:[],fi:[],m:v[a].clone().add(v[b]).multiplyScalar(.5)};E.set(key,e);ne[a].push(e.m);ne[b].push(e.m)}const e=E.get(key);e.fs.push(F[i]);e.fi.push(i)}));
+    const N=o.f.map(f=>normal(o,f)),hard=v.map(()=>[]),tip=v.map(()=>false);
+    if(!round){
+      for(const e of E.values())if(e.hard=e.fi.length<2||N[e.fi[0]].dot(N[e.fi[1]])<.6){hard[e.a].push(e.m);hard[e.b].push(e.m)}
+      const at=v.map(()=>[]);o.f.forEach((f,i)=>f.forEach(a=>at[a].push(N[i])));
+      at.forEach((l,i)=>{tip[i]=hard[i].length>2||hard[i].length<2&&l.some(a=>l.some(b=>a.dot(b)<0))}); // corners and cone tips
+    }
     const avg=l=>l.reduce((s,x)=>s.add(x),V()).divideScalar(l.length||1);
-    const out=v.map((x,i)=>{const n=nf[i].length;return n<3?x:avg(nf[i]).add(avg(ne[i]).multiplyScalar(2)).add(x.clone().multiplyScalar(n-3)).divideScalar(n)});
+    const out=v.map((x,i)=>{const n=nf[i].length;return n<3||tip[i]?x:hard[i].length===2?avg(hard[i]).add(x).multiplyScalar(.5):avg(nf[i]).add(avg(ne[i]).multiplyScalar(2)).add(x.clone().multiplyScalar(n-3)).divideScalar(n)});
     const f0=out.length;F.forEach(c=>out.push(c));
-    for(const e of E.values()){e.i=out.length;out.push(e.fs.length>1?avg([v[e.a],v[e.b],...e.fs]):e.m)}
+    for(const e of E.values()){e.i=out.length;out.push(!e.hard&&e.fs.length>1?avg([v[e.a],v[e.b],...e.fs]):e.m)}
     const key=(a,b)=>E.get(Math.min(a,b)+'_'+Math.max(a,b)).i;
     o.f=o.f.flatMap((f,i)=>f.map((a,k)=>[a,key(a,f[(k+1)%f.length]),f0+i,key(f[(k+f.length-1)%f.length],a)]));
-    o.v=out.map(x=>x.toArray().map(r4));pickF=-1;reshape(o);
-  }
-  commit();
+    o.v=out.map(x=>x.toArray().map(r4));
 }
 function tint(c,done){color=c;picked().forEach(o=>{o.c=c;M.get(o.id).material.color.set(c)});paint();if(done)commit()}
 function look(w){
@@ -214,6 +230,56 @@ const aim=e=>{const r=cv.getBoundingClientRect();ray.setFromCamera(new T.Vector2
 const hitAt=e=>{aim(e);return ray.intersectObjects([...M.values()],false)[0]};
 function along(p,d){ // where the pointer sits along a line in space
   const w=p.clone().sub(ray.ray.origin),b=d.dot(ray.ray.direction),k=1-b*b;return k<.02?null:(b*w.dot(ray.ray.direction)-w.dot(d))/k}
+/* ---------- sculpting ---------- */
+const ring=new T.LineLoop(new T.BufferGeometry().setFromPoints(arc(0,Math.PI*2*47/48,47,a=>V(Math.cos(a),Math.sin(a),0))),new T.LineBasicMaterial({color:'#ffd23f',depthTest:false,transparent:true}));
+ring.visible=false;ring.renderOrder=9;ring.raycast=()=>{};scene.add(ring);
+const brushR=o=>{const s=boxOf([o]).getSize(V());return Math.max(s.x,s.y,s.z)*$('#bsize').value/100};
+const fall=d=>d<1?(1-d*d)**2:0; // full strength in the middle, fades to the edge
+const faceOut=h=>h.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(h.object.matrixWorld)).normalize();
+function showRing(h,R){ring.visible=!!h;if(h){ring.position.copy(h.point);ring.quaternion.setFromUnitVectors(V(0,0,1),faceOut(h));ring.scale.setScalar(R)}paint()}
+function startSculpt(e,h){
+  const o=get(h.object.userData.id),m=h.object,R=brushR(o);
+  sel=new Set([o.id]);pickF=-1;refresh();
+  while(o.f.length<1500&&o.f.reduce((s,f)=>s+f.length,0)<=6000)split(o,false); // enough points to sculpt with
+  m.updateMatrixWorld();
+  const near=o.v.map(()=>new Set());for(const f of o.f)f.forEach((a,i)=>{const b=f[(i+1)%f.length];near[a].add(b);near[b].add(a)});
+  drag={kind:'sculpt',on:true,o,m,R,near:near.map(s=>[...s]),x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,time:performance.now()-40,w:o.v.map(p=>V(...p).applyMatrix4(m.matrixWorld)),inv:m.matrixWorld.clone().invert()};
+  if(brush==='grab'){drag.p=h.point.clone();drag.base=drag.w.map(p=>p.clone());drag.pl=new T.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(V()),h.point)}
+  sculpt();
+}
+function sculpt(){ // runs once a frame while the brush is down
+  const d=drag,{o,m,w,R}=d,now=performance.now(),dt=Math.min(.05,(now-d.time)/1000);d.time=now;
+  const moved=new Set();
+  if(brush==='grab'){
+    if(d.x===d.px&&d.y===d.py)return;
+    aim({clientX:d.x,clientY:d.y});const q=ray.ray.intersectPlane(d.pl,V());if(!q)return;q.sub(d.p);
+    d.base.forEach((b,i)=>{const k=fall(b.distanceTo(d.p)/R);if(k){w[i].copy(b).addScaledVector(q,k);moved.add(i)}});
+  }else{
+    const vn=w.map(()=>V()),nm=new T.Matrix3().getNormalMatrix(m.matrixWorld);
+    for(const f of o.f){const n=normal(o,f);for(const i of f)vn[i].add(n)}
+    vn.forEach(n=>n.applyNormalMatrix(nm));
+    const steps=T.MathUtils.clamp(Math.ceil(Math.hypot(d.x-d.px,d.y-d.py)/12),1,8);
+    for(let s=1;s<=steps;s++){ // fill the gaps when the pointer moves fast
+      aim({clientX:d.px+(d.x-d.px)*s/steps,clientY:d.py+(d.y-d.py)*s/steps});
+      const h=ray.intersectObject(m,false)[0];if(!h)continue;
+      const out=faceOut(h),hits=[],dir=V();
+      w.forEach((p,i)=>{const k=fall(p.distanceTo(h.point)/R)*T.MathUtils.clamp(vn[i].dot(out)*2+.4,0,1);if(k>0){hits.push([i,k]);dir.addScaledVector(vn[i],k)}}); // leaves the far side of thin shapes alone
+      dir.normalize();
+      if(brush==='soft'){const to=hits.map(([i])=>d.near[i].reduce((a,j)=>a.add(w[j]),V()).divideScalar(d.near[i].length||1));hits.forEach(([i,k],j)=>w[i].lerp(to[j],Math.min(1,k*dt*25)))}
+      else hits.forEach(([i,k])=>w[i].addScaledVector(dir,k*R*dt*(brush==='carve'?-1.5:1.5)));
+      hits.forEach(([i])=>moved.add(i));
+    }
+  }
+  d.px=d.x;d.py=d.y;
+  if(!moved.size)return;
+  for(const i of moved)o.v[i]=w[i].clone().applyMatrix4(d.inv).toArray();
+  reshape(o);
+}
+cv.addEventListener('pointermove',e=>{
+  if(tool!=='sculpt'||e.pointerType==='touch'||e.buttons&&!drag)return;
+  const h=hitAt(e);showRing(h,h&&(drag?.R||brushR(get(h.object.userData.id))));
+});
+cv.addEventListener('pointerleave',()=>showRing());
 cv.addEventListener('pointerdown',e=>{
   gizBusy=false;if(!e.isPrimary){down=null;return}
   down={x:e.clientX,y:e.clientY};if(e.button||e.shiftKey||multi)return;
@@ -222,6 +288,8 @@ cv.addEventListener('pointerdown',e=>{
     sel=new Set([o.id]);pickF=h.object.geometry.userData.map[h.faceIndex];refresh();
     const m=h.object,f=o.f[pickF],n=normal(o,f).applyNormalMatrix(new T.Matrix3().getNormalMatrix(m.matrixWorld)).normalize();
     aim(e);drag={kind:'pull',o,n,p:h.point.clone(),t0:along(h.point,n)??0,y0:e.clientY,inv:new T.Matrix3().setFromMatrix4(m.matrixWorld).invert(),dist:h.distance};
+  }else if(tool==='sculpt'){
+    const h=hitAt(e);if(!h)return;startSculpt(e,h);
   }else if(tool==='dots'){
     const r=aim(e),lim=e.pointerType==='touch'?26:15;let best=null;
     for(const o of picked()){const m=M.get(o.id);m.updateMatrixWorld();o.v.forEach((p,i)=>{
@@ -235,6 +303,7 @@ cv.addEventListener('pointerdown',e=>{
 },true);
 cv.addEventListener('pointermove',e=>{
   if(!drag||!e.isPrimary)return;
+  if(drag.kind==='sculpt'){drag.x=e.clientX;drag.y=e.clientY;return}
   if(!drag.on&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<4)return;
   aim(e);const o=drag.o;
   if(drag.kind==='pull'){
@@ -252,6 +321,8 @@ cv.addEventListener('pointermove',e=>{
   drag.on=true;reshape(o);
 });
 function finish(e){
+  if(drag&&!e.isPrimary)return;
+  if(drag?.kind==='sculpt'){sculpt();drag.o.v=drag.o.v.map(p=>p.map(r4))}
   orbit.enabled=true;const was=drag;drag=null;
   if(was?.on)commit();
   else if(!was&&down&&!gizBusy&&e.type==='pointerup'&&!e.button&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<6){
@@ -287,7 +358,7 @@ async function exportAs(x){
   if(x==='json')return give(base+'.json',pack());
   if(!O.length)return say('Add a shape first',true);
   if(x==='stl')return give(base+'.stl',stl());
-  if(x==='png'){const s=[grid.visible,sel];giz.detach();sel=new Set();clearMarks();grid.visible=false;ren.render(scene,cam);const u=cv.toDataURL('image/png');grid.visible=true;sel=s[1];refresh();return give(base+'.png',new Blob([Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt(0))]))}
+  if(x==='png'){const s=[grid.visible,sel];giz.detach();sel=new Set();clearMarks();ring.visible=false;grid.visible=false;ren.render(scene,cam);const u=cv.toDataURL('image/png');grid.visible=true;sel=s[1];refresh();return give(base+'.png',new Blob([Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt(0))]))}
   const out=new T.Scene();out.name=base;O.forEach((o,i)=>{const s=M.get(o.id),m=new T.Mesh(s.geometry.clone(),s.material);m.geometry.userData={};m.name='Part '+(i+1);m.position.copy(s.position);m.quaternion.copy(s.quaternion);m.scale.copy(s.scale);out.add(m)});
   const buf=await new GLTFExporter().parseAsync(out,{binary:true});return give(base+'.zip',zip(base+'.glb',new Uint8Array(buf)));
 }
@@ -297,6 +368,7 @@ const menu=on=>{$('#menu').hidden=!on;$('#save').setAttribute('aria-expanded',on
 $('#shapes').onclick=e=>{const b=e.target.closest('button');if(b)addShape(b.dataset.s)};
 $('#tools').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.t)return setTool(b.dataset.t);
   snap=!snap;b.setAttribute('aria-pressed',snap);giz.setTranslationSnap(snap?.25:null);giz.setRotationSnap(snap?Math.PI/12:null);giz.setScaleSnap(snap?.25:null);say(snap?'Snap on: moves in neat steps':'Snap off',true)};
+$('#brush').onclick=e=>{const b=e.target.dataset?.b;if(b){brush=b;refresh()}};
 $('#cols').onclick=e=>{const c=e.target.dataset?.k;if(c)tint(c,true)};
 $('#pick').oninput=e=>tint(e.target.value);$('#pick').onchange=e=>tint(e.target.value,true);
 $('#acts').onclick=e=>{const a=e.target.dataset?.a;if(a&&sel.size)ACTS[a][1]()};
@@ -317,7 +389,7 @@ addEventListener('keydown',e=>{
   else if((k==='delete'||k==='backspace')&&sel.size){e.preventDefault();del()}
   else if(k==='escape'){menu(false);sel.clear();pickF=-1;refresh()}
   else if(k==='f')look('fit');
-  else if('12345'.includes(k))setTool(Object.keys(TOOLS)[k-1]);
+  else if('123456'.includes(k))setTool(Object.keys(TOOLS)[k-1]);
 });
 
 if(self!==top)$('h1 a').removeAttribute('href'); // inside IDLE OS the link would open the site in its own window
@@ -332,5 +404,5 @@ function boot(d){
 }
 const hr=window.claude?.hot;hr?.snapshot?.(()=>JSON.parse(pack()));
 if(hr?.ready)hr.ready(boot);else boot(hr?.data);
-(function loop(){requestAnimationFrame(loop);if(dirty&&window.ready3d){dirty=false;ren.render(scene,cam)}})();
+(function loop(){requestAnimationFrame(loop);if(drag?.kind==='sculpt')sculpt();if(dirty&&window.ready3d){dirty=false;ren.render(scene,cam)}})();
 }
