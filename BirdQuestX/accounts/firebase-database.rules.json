@@ -184,6 +184,141 @@
         }
       }
     },
+    "idleBlox": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['at', 'data'])",
+        "at": {
+          ".validate": "newData.isNumber()"
+        },
+        "data": {
+          ".validate": "newData.isString() && newData.val().length <= 2000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "idleBloxPosts": {
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && newData.exists() && (!data.exists() || data.val() < now - 15000)",
+        ".validate": "newData.val() === now"
+      }
+    },
+    "idleBloxMaps": {
+      ".read": true,
+      ".indexOn": [
+        "at"
+      ],
+      "$id": {
+        ".write": "(auth != null && !root.child('banned').child(auth.uid).exists() && !data.exists() && newData.child('uid').val() === auth.uid && newData.parent().parent().child('idleBloxPosts').child(auth.uid).val() === now && newData.parent().parent().child('idleBloxWorlds').child($id).exists()) || (!newData.exists() && ((auth != null && data.child('uid').val() === auth.uid) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2')))))",
+        ".validate": "$id.matches(/^[a-f0-9]{24}$/) && newData.hasChildren(['uid', 'by', 'name', 'at', 'thumb', 'map', 'mode', 'blocks'])",
+        "uid": {
+          ".validate": "newData.isString()"
+        },
+        "by": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60 && (!root.child('users').child(auth.uid).child('profile').child('name').exists() || newData.val() === root.child('users').child(auth.uid).child('profile').child('name').val())"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "at": {
+          ".validate": "newData.val() === now"
+        },
+        "thumb": {
+          ".validate": "newData.isString() && newData.val().length <= 60000 && newData.val().beginsWith('data:image/jpeg;base64,')"
+        },
+        "about": {
+          ".validate": "newData.isString() && newData.val().length <= 250"
+        },
+        "map": {
+          ".validate": "newData.isString() && newData.val().length <= 20"
+        },
+        "mode": {
+          ".validate": "newData.val() === 'adventure' || newData.val() === 'swords'"
+        },
+        "blocks": {
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 8000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "idleBloxWorlds": {
+      "$id": {
+        ".read": true,
+        ".write": "(auth != null && !root.child('banned').child(auth.uid).exists() && !data.exists() && newData.parent().parent().child('idleBloxMaps').child($id).child('uid').val() === auth.uid) || (!newData.exists() && ((auth != null && root.child('idleBloxMaps').child($id).child('uid').val() === auth.uid) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2')))))",
+        ".validate": "newData.isString() && newData.val().length <= 250000"
+      }
+    },
+    "idleBloxItems": {
+      ".read": true,
+      ".indexOn": [
+        "at"
+      ],
+      "$id": {
+        ".write": "(auth != null && !root.child('banned').child(auth.uid).exists() && !data.exists() && newData.child('uid').val() === auth.uid && newData.parent().parent().child('idleBloxPosts').child(auth.uid).val() === now && newData.parent().parent().child('idleBloxItemData').child($id).exists()) || (!newData.exists() && ((auth != null && data.child('uid').val() === auth.uid) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2')))))",
+        ".validate": "$id.matches(/^[a-f0-9]{24}$/) && newData.hasChildren(['uid', 'by', 'name', 'at', 'thumb', 'kind'])",
+        "uid": {
+          ".validate": "newData.isString()"
+        },
+        "by": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60 && (!root.child('users').child(auth.uid).child('profile').child('name').exists() || newData.val() === root.child('users').child(auth.uid).child('profile').child('name').val())"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "at": {
+          ".validate": "newData.val() === now"
+        },
+        "thumb": {
+          ".validate": "newData.isString() && newData.val().length <= 60000 && newData.val().beginsWith('data:image/jpeg;base64,')"
+        },
+        "kind": {
+          ".validate": "newData.val() === 'shirt' || newData.val() === 'pants' || newData.val() === 'face' || newData.val() === 'hat'"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "idleBloxItemData": {
+      "$id": {
+        ".read": true,
+        ".write": "(auth != null && !root.child('banned').child(auth.uid).exists() && !data.exists() && newData.parent().parent().child('idleBloxItems').child($id).child('uid').val() === auth.uid) || (!newData.exists() && ((auth != null && root.child('idleBloxItems').child($id).child('uid').val() === auth.uid) || (auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2')))))",
+        ".validate": "newData.isString() && newData.val().length <= 420000"
+      }
+    },
+    "idleBloxPlays": {
+      ".read": true,
+      "$id": {
+        ".write": "auth != null && !root.child('banned').child(auth.uid).exists() && root.child('idleBloxMaps').child($id).exists() && ((!data.exists() && newData.val() === 1) || newData.val() === data.val() + 1)",
+        ".validate": "newData.isNumber()"
+      }
+    },
+    "idleBloxReports": {
+      ".read": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2')))",
+      "maps": {
+        "$id": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2'))) && !newData.exists()",
+          "$uid": {
+            ".write": "auth != null && !root.child('banned').child(auth.uid).exists() && auth.uid === $uid && newData.exists() && root.child('idleBloxMaps').child($id).exists()",
+            ".validate": "newData.val() === now"
+          }
+        }
+      },
+      "items": {
+        "$id": {
+          ".write": "(auth != null && auth.token.email_verified === true && (auth.token.email === 'OWNER_EMAIL' || (auth.token.email === 'COOWNER_EMAIL_1' || auth.token.email === 'COOWNER_EMAIL_2'))) && !newData.exists()",
+          "$uid": {
+            ".write": "auth != null && !root.child('banned').child(auth.uid).exists() && auth.uid === $uid && newData.exists() && root.child('idleBloxItems').child($id).exists()",
+            ".validate": "newData.val() === now"
+          }
+        }
+      }
+    },
     "ffaRooms": {
       "$code": {
         ".read": "auth != null",
