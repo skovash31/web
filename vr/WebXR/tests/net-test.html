@@ -1,0 +1,71 @@
+<!doctype html><meta charset="utf-8"><title>net test</title><pre id="o"></pre>
+<script src="../lib/peerjs.min.js"></script>
+<script type="module">
+// Runs real rooms in one page. ?broker=9000 uses a local PeerJS server, otherwise the public one. ?only=name picks one test.
+import { Net, MAX_PLAYERS, POSE_LENGTH } from '../engine/Net.js';
+const q = new URLSearchParams(location.search), broker = q.get('broker') ? { host: 'localhost', port: +q.get('broker'), path: '/' } : {};
+const log = s => { o.textContent += s + '\n'; console.log(s); }, wait = ms => new Promise(r => setTimeout(r, ms));
+const until = async (f, ms, what) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timed out: ' + what); await wait(50); } return Date.now() - t; };
+const ok = (c, m) => { if (!c) throw new Error(m); };
+const tag = Math.random().toString(36).slice(2, 7).toUpperCase(), all = [];
+const mk = i => { const n = new Net(Peer, { broker }); n.setProfile({ name: 'P' + i, color: [i % 10, 1, 2] }); n.setPose(Array.from({ length: POSE_LENGTH }, (_, k) => k < 9 ? i + k / 10 : .5)); all.push(n); return n; };
+const same = (list, n) => list.every(x => x.state === 'online' && x.count === n);
+const tests = {
+  async overflow() { // needs a broker with nobody else in MAIN
+    const a = []; for (let i = 0; i < MAX_PLAYERS; i++) { a.push(mk(i)); await a[i].joinPublic(); }
+    ok(a.every(n => n.code === 'MAIN1'), 'first ten share MAIN1: ' + a.map(n => n.code));
+    await until(() => same(a, 10), 5000, 'everyone sees ten');
+    const x = mk(10), y = mk(11); await x.joinPublic(); await y.joinPublic();
+    ok(x.code === 'MAIN2' && y.code === 'MAIN2' && y.count === 2, `overflow went to ${x.code} ${y.code}`);
+    await until(() => a[3].players.get(a[7].me.uid)?.pose, 3000, 'pose relayed client to client');
+    ok(Math.abs(a[3].players.get(a[7].me.uid).pose[1] - 7.1) < .003, 'pose value');
+    a[4].leave(); await until(() => a[0].count === 9, 3000, 'leave seen');
+    const z = mk(12); await z.joinPublic(); ok(z.code === 'MAIN1', 'freed place in MAIN1 is used first, got ' + z.code);
+    const w = mk(13); await w.join('main2'); ok(w.code === 'MAIN2' && w.isPublic, 'typing a public code joins it');
+  },
+  async tagoverflow() {
+    const a = []; for (let i = 0; i < MAX_PLAYERS; i++) { a.push(mk(i)); await a[i].joinPublic('tag'); }
+    ok(a.every(n => n.code === 'TAG1' && n.mode === 'tag'), 'ten share TAG1: ' + a.map(n => n.code));
+    const x = mk(10), c = mk(11); await x.joinPublic('tag'); await c.joinPublic('casual');
+    ok(x.code === 'TAG2', 'eleventh tag player goes to ' + x.code); ok(c.code === 'MAIN1' && c.count === 1 && c.mode === 'casual', 'casual player is kept apart: ' + c.code + ' ' + c.count);
+  },
+  async modes() {
+    const code = 'G' + tag, a = mk(1), b = mk(2), c = mk(3); a.wanted = 'tag'; await a.join(code); await b.join(code); await c.join(code);
+    ok(b.mode === 'tag' && c.mode === 'tag', 'private room keeps the mode of its creator');
+    const acts = []; a.addEventListener('act', e => acts.push(e.detail)); b.act({ tag: c.me.uid }); await until(() => acts.length, 3000, 'request reaches host'); ok(acts[0].uid === b.me.uid, 'host knows who asked');
+    a.setGame({ rule: 'tag', it: [c.me.uid] }); await until(() => b.game?.it[0] === c.me.uid, 3000, 'game state shared');
+    a.leave(); await until(() => same([b, c], 2) && (b.isHost || c.isHost), 15000, 'host change'); ok(b.game?.it[0] === c.me.uid && c.mode === 'tag', 'game survives a host change');
+  },
+  async private() {
+    const code = 'T' + tag, a = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) { a.push(mk(i)); await a[i].join(code.toLowerCase()); }
+    await until(() => same(a, 10), 5000, 'ten in private'); ok(!a[0].isPublic && a[9].code === code, 'private code');
+    const x = mk(99); const r = await x.join(code); ok(r === false && x.state === 'offline' && x.message === 'ROOM IS FULL', 'eleventh refused: ' + x.message);
+  },
+  async profile() {
+    const a = mk(1), b = mk(2), c = mk(3), code = 'C' + tag; await a.join(code); await b.join(code); await c.join(code);
+    b.setProfile({ name: 'kong!', color: [9, 0, 4] }); a.setProfile({ color: [0, 9, 0] });
+    await until(() => { const p = c.players.get(b.me.uid), h = c.players.get(a.me.uid); return p?.name === 'KONG' && p.color.join() === '9,0,4' && h?.color.join() === '0,9,0'; }, 3000, 'colour and name spread');
+  },
+  async migrate() {
+    const code = 'M' + tag, a = []; for (let i = 0; i < 5; i++) { a.push(mk(i)); await a[i].join(code); }
+    await until(() => same(a, 5), 4000, 'five'); let left = 0; a[4].addEventListener('leave', () => left++);
+    a[0].leave(); const rest = a.slice(1);
+    log('  host change took ' + await until(() => same(rest, 4) && rest.filter(n => n.isHost).length === 1, 15000, 'room survives host leaving') + ' ms');
+    await until(() => left >= 1, 10000, 'old host removed'); ok(left === 1, 'only the host was dropped, saw ' + left);
+  },
+  async crash() {
+    const code = 'X' + tag, a = []; for (let i = 0; i < 3; i++) { a.push(mk(i)); await a[i].join(code); }
+    await until(() => same(a, 3), 4000, 'three');
+    // freeze the host: it keeps its broker id but answers nobody
+    clearInterval(a[0]._timer); for (const f of ['_fromClient', '_flush', '_broadcast', '_send', '_sendBinary']) a[0][f] = () => {};
+    const rest = a.slice(1);
+    log('  crash recovery took ' + await until(() => same(rest, 2) && rest.some(n => n.isHost), 40000, 'room survives a crashed host') + ' ms');
+    const late = mk(8); await late.join(code); ok(late.count === 3, 'newcomer finds the backup id, count ' + late.count);
+    a[0]._teardown(); const host = rest.find(n => n.isHost); await until(() => host._peers.size >= 2, 20000, 'main id reclaimed');
+  },
+};
+const only = q.get('only')?.split(','), results = {};
+await Promise.all(Object.entries(tests).filter(([k]) => !only || only.includes(k)).map(async ([k, f]) => { try { await f(); results[k] = 'PASS'; } catch (e) { results[k] = 'FAIL ' + e.message; } log(k + ': ' + results[k]); }));
+all.forEach(n => n.dispose()); await wait(400); window.results = results;
+</script>

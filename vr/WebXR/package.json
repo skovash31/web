@@ -1,0 +1,1 @@
+{ "name": "monkey-canopy", "private": true, "type": "module", "scripts": { "bake": "node tools/bake-map.js", "test": "node --test gorilla-locomotion/test tests" } }

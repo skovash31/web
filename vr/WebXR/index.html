@@ -1,35 +1,41 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Monkey Tag</title>
-<link rel="icon" href="data:,">
-<style>
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; background: #14171f; color: #e8eaf0; font: 16px/1.5 system-ui, sans-serif; }
-  #launcher { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; padding: 20px; text-align: center; }
-  #launcher h1 { margin: 0; font-size: 56px; line-height: 1.1; }
-  #play { padding: 16px 64px; border: 0; border-radius: 8px; background: #ffce54; color: #14171f; font: 600 24px system-ui, sans-serif; cursor: pointer; }
-  #play:hover { background: #ffdc85; }
-  #play:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-  #error { position: fixed; inset: auto 0 0 0; z-index: 9999; margin: 0; padding: 16px; max-height: 50vh; overflow: auto; background: #5c1a22; color: #fff; white-space: pre-wrap; font: 14px/1.5 monospace; }
-</style>
+<title>Monkey Canopy</title>
+<meta name="description" content="Climb through an abandoned base with your arms. Multiplayer VR in the browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%234f8f56'/><circle cx='8' cy='8' r='5' fill='%232b2733'/><rect x='5' y='5' width='6' height='6' rx='2' fill='%23f3dfc0'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/" } }</script>
+<script src="lib/peerjs.min.js"></script>
+<script type="module" src="game/main.js"></script>
 </head>
 <body>
-<main id="launcher">
-  <h1>Monkey Tag</h1>
-  <button id="play" type="button">Play</button>
+<canvas id="view"></canvas>
+<main id="menu">
+  <h1>Monkey Canopy</h1>
+  <p>Your arms are your legs. Push off, jump and climb with up to ten players in a room.</p>
+  <fieldset>
+    <legend>Lobby</legend>
+    <label><input type="radio" name="mode" value="casual" checked> Casual</label>
+    <label><input type="radio" name="mode" value="tag"> Tag</label>
+    <label><input type="radio" name="mode" value="monster"> Be the Monster</label>
+    <label><input type="checkbox" id="gore" checked> Blood</label>
+    <button id="mic" class="second" type="button" aria-pressed="false">Turn on microphone</button>
+  </fieldset>
+  <div class="buttons">
+    <button id="vr" disabled>Loading…</button>
+    <button id="screen" class="second" disabled>Play on this screen</button>
+  </div>
+  <p id="hint" role="status"></p>
 </main>
-<noscript>This page needs JavaScript.</noscript>
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
-  }
-}
-</script>
-<script type="module" src="./engine/loader.js"></script>
+<div id="hud" hidden>
+  <span id="status">Not in a room</span>
+  <span class="keys">WASD walk · Space jump · click to use keys or grab · Esc frees mouse</span>
+  <button id="mic2" aria-pressed="false">Turn on microphone</button>
+  <button id="exit">Leave</button>
+  <i id="dot"></i>
+</div>
 </body>
 </html>
